@@ -1,5 +1,7 @@
 # Agy QuickPick
 
+![Agy QuickPick](.github/social-preview.png)
+
 Toggle which Antigravity MCP servers and Skills are active per project from a single QuickPick (`Ctrl+Alt+M`). Selections are stored per workspace (`.agents/mcp_config.json` and `.agents/skills.json`) and automatically synced to `~/.gemini/config/` whenever you switch projects or IDE windows—keeping your agent context lean and focused.
 
 ## How It Works
