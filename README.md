@@ -6,7 +6,7 @@ Toggle which Antigravity MCP servers and Skills are active per project from a si
 
 ## How It Works
 
-- **Automatic initialization & legacy migration**: on startup, when opening the catalog folder, when syncing, or when changing catalog path settings, Agy QuickPick automatically ensures `skills/` and `mcp_config.json` exist inside the extension's IDE global storage (`context.globalStorageUri`, or your custom `catalogDir`). If upgrading from v1.x with an existing `~/agy-quickpick` catalog and an empty new catalog, your `mcp_config.json` and `skills/` are copied automatically without deleting the old folder. Any new MCPs added manually to `~/.gemini/config/mcp_config.json` are merged into the catalog without overwriting existing entries.
+- **Automatic initialization & migration**: on startup, when opening the catalog folder, when syncing, or when changing catalog path settings, Agy QuickPick automatically ensures `skills/` and `mcp_config.json` exist inside the extension's IDE global storage (`context.globalStorageUri`, or your custom `catalogDir`). If upgrading from v1.x with an existing `~/agy-quickpick` catalog—or when pointing `catalogDir` / `mcpCatalogPath` / `skillsCatalogDir` to a new empty location—your `mcp_config.json` and `skills/` are copied automatically without deleting the previous folder. Any new MCPs added manually to `~/.gemini/config/mcp_config.json` are merged into the catalog without overwriting existing entries.
 - **Master MCP catalog**: reads `<catalogDir>/mcp_config.json` (defaults to the IDE's extension global storage; configurable).
 - **Master Skills catalog**: scans subfolders containing `SKILL.md` inside `<catalogDir>/skills/` (a path Antigravity does not auto-discover globally).
 - **Open Catalog Folder**: run **`Agy QuickPick: Open Catalog Folder`** from the Command Palette to ensure the catalog is initialized and open the catalog directory in your OS file explorer so you can easily edit `mcp_config.json` or drop folders into `skills/`.
@@ -17,7 +17,7 @@ Toggle which Antigravity MCP servers and Skills are active per project from a si
   - Runs `workbench.action.webview.reloadWebviewAction` once only if a global config file on disk actually changed.
 - **Move skills between global and catalog**: **`Agy QuickPick: Move Skills Between Global and Catalog`** lets you choose which skills stay always-on globally in `~/.gemini/config/skills/` and which move into the per-project catalog at `<catalogDir>/skills/`.
 - **Move skills between workspace and catalog**: **`Agy QuickPick: Move Skills Between Workspace and Catalog`** lets you move skills between the current project's `<workspace>/.agents/skills/` folder and the reusable catalog at `<catalogDir>/skills/`, automatically updating the workspace's active skill profile and syncing `~/.gemini/config/skills.json`.
-- **Automatic sync & refresh**: when opening the IDE, switching project windows, changing multi-root workspace folders, changing `agy-quickpick.*` settings, or running manual sync, updates `~/.gemini/config/mcp_config.json` (leaving `{ "mcpServers": {} }` if the project has no MCPs selected) and `~/.gemini/config/skills.json` (removing the catalog entry if the project has no skills selected). Skips writing and reloading if files are already identical.
+- **Automatic sync & refresh**: when opening the IDE, switching project windows, changing multi-root workspace folders, changing `agy-quickpick.*` settings, or running **`Agy QuickPick: Sync MCPs and Skills to Global`** (which also merges any new global MCPs into the catalog first), updates `~/.gemini/config/mcp_config.json` (leaving `{ "mcpServers": {} }` if the project has no MCPs selected) and `~/.gemini/config/skills.json` (removing the catalog entry if the project has no skills selected). Skips writing and reloading if files are already identical.
 - **Localization**: supports English (default) and Spanish (`es`) automatically based on the IDE display language (`package.nls*.json` and `l10n/bundle.l10n*.json`).
 
 ## Settings
@@ -48,12 +48,13 @@ All paths are configurable via IDE settings (`agy-quickpick.*`) and support `~` 
 Install directly from Open VSX / Antigravity IDE Extensions by searching for **`Agy QuickPick`** (`ultimalien.agy-quickpick`), or via CLI:
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Antigravity IDE\bin\antigravity-ide.cmd" --install-extension ultimalien.agy-quickpick
+antigravity-ide --install-extension ultimalien.agy-quickpick
 ```
 
 ## Package and Install Locally
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build-vsix.ps1
-& "$env:LOCALAPPDATA\Programs\Antigravity IDE\bin\antigravity-ide.cmd" --install-extension .\agy-quickpick-<version>.vsix --force
+$version = (Get-Content .\package.json -Raw | ConvertFrom-Json).version
+antigravity-ide --install-extension ".\agy-quickpick-$version.vsix" --force
 ```

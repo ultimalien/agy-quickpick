@@ -4,6 +4,7 @@ const vscode = require('vscode');
 const fs = require('fs/promises');
 const path = require('path');
 const os = require('os');
+const { spawn } = require('child_process');
 
 const CONFIG_SECTION = 'agy-quickpick';
 const WORKSPACE_PROFILES_KEY = 'agy-quickpick.workspaceProfiles';
@@ -1932,6 +1933,42 @@ function getLegacyCatalogDirIfApplicable() {
 }
 
 /**
+ * Abre un directorio directamente en el explorador nativo del sistema operativo sin seleccionar ningún archivo.
+ * @param {string} dirPath
+ * @returns {Promise<boolean>}
+ */
+function openDirectoryInOs(dirPath) {
+  return new Promise((resolve) => {
+    const command =
+      process.platform === 'win32'
+        ? 'explorer.exe'
+        : process.platform === 'darwin'
+          ? 'open'
+          : 'xdg-open';
+    try {
+      const child = spawn(command, [dirPath], {
+        detached: true,
+        stdio: 'ignore'
+      });
+      let settled = false;
+      const finish = (ok) => {
+        if (!settled) {
+          settled = true;
+          resolve(ok);
+        }
+      };
+      child.once('error', () => finish(false));
+      child.once('spawn', () => {
+        child.unref();
+        finish(true);
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+/**
  * Comando: abre la carpeta del catálogo en el explorador de archivos del sistema,
  * asegurando primero que el directorio y los catálogos (mcp_config.json y skills/) estén inicializados.
  */
@@ -1944,8 +1981,11 @@ async function openCatalogFolder() {
     skillsCatalogDir,
     legacyCatalogDir: getLegacyCatalogDirIfApplicable()
   });
-  const targetPath = await resolveCatalogRevealTarget(catalogDir, catalogPath, skillsCatalogDir);
-  await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(targetPath));
+  const opened = await openDirectoryInOs(catalogDir);
+  if (!opened) {
+    const targetPath = await resolveCatalogRevealTarget(catalogDir, catalogPath, skillsCatalogDir);
+    await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(targetPath));
+  }
 }
 
 /**
