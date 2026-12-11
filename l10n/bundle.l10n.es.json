@@ -38,7 +38,7 @@
   "Skipped duplicate skills present in both global and catalog: {0}. Resolve them manually to avoid overwrites.": "Se omitieron skills duplicadas en global y catálogo: {0}. Resuélvelas manualmente para evitar sobrescrituras.",
   "No movable skills found in {0} or {1}.": "No se encontraron skills movibles en {0} ni en {1}.",
   "Agy QuickPick: Move Skills Between Global and Catalog": "Agy QuickPick: Mover skills entre global y catálogo",
-  "Checked = fixed global (~/.gemini/config/skills) · Unchecked = per-project catalog": "Marcadas = globales fijas (~/.gemini/config/skills) · Desmarcadas = catálogo por proyecto",
+  "Checked = fixed global ({0}/skills) · Unchecked = per-project catalog": "Marcadas = globales fijas ({0}/skills) · Desmarcadas = catálogo por proyecto",
   "No changes in skill locations.": "No hubo cambios en la ubicación de las skills.",
   "Some skills could not be moved: {0}": "Algunas skills no se pudieron mover: {0}",
   "to global ({0})": "a global ({0})",

@@ -1460,6 +1460,8 @@ async function selectContext() {
  */
 async function manageGlobalSkills() {
   const { globalSkillsDir, skillsCatalogDir } = getGlobalPaths();
+  const { globalConfigDir: rawGlobalConfigDir } = getExtensionSettings();
+  const globalConfigLabel = rawGlobalConfigDir.replace(/[\\/]+$/, '');
   const [globalRes, catalogRes] = await Promise.all([
     listSkillsInDir(globalSkillsDir),
     listSkillsInDir(skillsCatalogDir)
@@ -1520,7 +1522,8 @@ async function manageGlobalSkills() {
     matchOnDetail: true,
     title: t('Agy QuickPick: Move Skills Between Global and Catalog'),
     placeHolder: t(
-      'Checked = fixed global (~/.gemini/config/skills) · Unchecked = per-project catalog'
+      'Checked = fixed global ({0}/skills) · Unchecked = per-project catalog',
+      globalConfigLabel
     )
   });
 

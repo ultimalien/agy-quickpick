@@ -38,6 +38,13 @@ $contentTypesXml = @"
 $escapedDisplayName = [System.Security.SecurityElement]::Escape($displayName)
 $escapedDescription = [System.Security.SecurityElement]::Escape($description)
 $tags = if ($pkg.keywords) { [System.Security.SecurityElement]::Escape(($pkg.keywords -join ',')) } else { '' }
+$categories = if ($pkg.categories) { [System.Security.SecurityElement]::Escape(($pkg.categories -join ',')) } else { 'Other' }
+$mainRel = if ($pkg.main) { ($pkg.main -replace '^\.[\\/]+', '') -replace '\\', '/' } else { 'extension.js' }
+$iconRel = if ($pkg.icon) { ($pkg.icon -replace '^\.[\\/]+', '') -replace '\\', '/' } else { '' }
+$l10nRel = if ($pkg.l10n) { ($pkg.l10n -replace '^\.[\\/]+', '') -replace '\\', '/' } else { '' }
+$hasIcon = [bool]($iconRel -and (Test-Path (Join-Path $root $iconRel)))
+$iconElement = if ($hasIcon) { "`n    <Icon>extension/$iconRel</Icon>" } else { '' }
+$iconAsset = if ($hasIcon) { "`n    <Asset Type=`"Microsoft.VisualStudio.Services.Icons.Default`" Path=`"extension/$iconRel`" Addressable=`"true`" />" } else { '' }
 $licenseElement = if ($hasLicense) { "`n    <License>extension/LICENSE</License>" } else { '' }
 $licenseAsset = if ($hasLicense) { "`n    <Asset Type=`"Microsoft.VisualStudio.Services.Content.License`" Path=`"extension/LICENSE`" Addressable=`"true`" />" } else { '' }
 $changelogAsset = if ($hasChangelog) { "`n    <Asset Type=`"Microsoft.VisualStudio.Services.Content.Changelog`" Path=`"extension/CHANGELOG.md`" Addressable=`"true`" />" } else { '' }
@@ -50,9 +57,8 @@ $vsixManifestXml = @"
     <DisplayName>$escapedDisplayName</DisplayName>
     <Description xml:space="preserve">$escapedDescription</Description>
     <Tags>$tags</Tags>
-    <Categories>Other</Categories>
-    <GalleryFlags>Public</GalleryFlags>
-    <Icon>extension/icon.png</Icon>$licenseElement
+    <Categories>$categories</Categories>
+    <GalleryFlags>Public</GalleryFlags>$iconElement$licenseElement
     <Properties>
       <Property Id="Microsoft.VisualStudio.Code.Engine" Value="$($pkg.engines.vscode)" />
     </Properties>
@@ -63,8 +69,7 @@ $vsixManifestXml = @"
   <Dependencies />
   <Assets>
     <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true" />
-    <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true" />$changelogAsset$licenseAsset
-    <Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/icon.png" Addressable="true" />
+    <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true" />$changelogAsset$licenseAsset$iconAsset
   </Assets>
 </PackageManifest>
 "@
@@ -96,13 +101,12 @@ try {
 
     $files = @(
         @{ Source = (Join-Path $root 'package.json'); Target = 'extension/package.json' },
-        @{ Source = (Join-Path $root 'extension.js'); Target = 'extension/extension.js' },
+        @{ Source = (Join-Path $root $mainRel); Target = "extension/$mainRel" },
         @{ Source = (Join-Path $root 'README.md'); Target = 'extension/README.md' }
     )
 
-    $iconPath = Join-Path $root 'icon.png'
-    if (Test-Path $iconPath) {
-        $files += @{ Source = $iconPath; Target = 'extension/icon.png' }
+    if ($hasIcon) {
+        $files += @{ Source = (Join-Path $root $iconRel); Target = "extension/$iconRel" }
     }
 
     $licensePath = Join-Path $root 'LICENSE'
@@ -119,10 +123,12 @@ try {
         $files += @{ Source = $nlsFile.FullName; Target = "extension/$($nlsFile.Name)" }
     }
 
-    $l10nDir = Join-Path $root 'l10n'
-    if (Test-Path $l10nDir) {
-        foreach ($l10nFile in Get-ChildItem -Path $l10nDir -Filter '*.json' -File) {
-            $files += @{ Source = $l10nFile.FullName; Target = "extension/l10n/$($l10nFile.Name)" }
+    if ($l10nRel) {
+        $l10nDir = Join-Path $root $l10nRel
+        if (Test-Path $l10nDir) {
+            foreach ($l10nFile in Get-ChildItem -Path $l10nDir -Filter '*.json' -File) {
+                $files += @{ Source = $l10nFile.FullName; Target = "extension/$l10nRel/$($l10nFile.Name)" }
+            }
         }
     }
 
