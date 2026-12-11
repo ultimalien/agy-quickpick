@@ -55,6 +55,7 @@
   "Open Catalog Folder": "Abrir carpeta del catálogo",
   "Catalog was already initialized ({0} · {1}).": "El catálogo ya estaba inicializado ({0} · {1}).",
   "imported {0} MCPs into the catalog ({1})": "se importaron {0} MCPs al catálogo ({1})",
+  "migrated {0} from ~/agy-quickpick": "se migraron {0} desde ~/agy-quickpick",
   "imported {0} new MCPs into the catalog ({1})": "se importaron {0} MCPs nuevos al catálogo ({1})",
   "created the MCP catalog": "se creó el catálogo de MCPs",
   "created the skills folder at {0}": "se creó la carpeta de skills en {0}",

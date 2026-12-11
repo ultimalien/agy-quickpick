@@ -887,24 +887,121 @@ async function pathExists(targetPath) {
 }
 
 /**
+ * Copia de forma segura el contenido de un catálogo anterior (mcp_config.json y skills/)
+ * hacia un catálogo destino solo cuando el destino está vacío, sin borrar ni sobrescribir nada existente.
+ * @param {{ sourceCatalogPath: string, sourceSkillsDir: string, targetCatalogPath: string, targetSkillsDir: string }} params
+ * @returns {Promise<{ migratedMcps: string[], migratedSkills: string[] }>}
+ */
+async function copyCatalogIfTargetEmpty({
+  sourceCatalogPath,
+  sourceSkillsDir,
+  targetCatalogPath,
+  targetSkillsDir
+}) {
+  /** @type {string[]} */
+  let migratedMcps = [];
+  /** @type {string[]} */
+  const migratedSkills = [];
+
+  if (normalizeConfigPath(sourceCatalogPath) !== normalizeConfigPath(targetCatalogPath)) {
+    const sourceMcpRes = await readJsonFile(sourceCatalogPath);
+    if (sourceMcpRes.exists && !sourceMcpRes.error && sourceMcpRes.data && isPlainObject(sourceMcpRes.data.mcpServers)) {
+      const sourceServers = sourceMcpRes.data.mcpServers;
+      const sourceNames = Object.keys(sourceServers);
+      if (sourceNames.length > 0) {
+        const targetMcpRes = await readJsonFile(targetCatalogPath);
+        const targetEmpty =
+          !targetMcpRes.exists ||
+          (!targetMcpRes.error &&
+            targetMcpRes.data &&
+            isPlainObject(targetMcpRes.data.mcpServers) &&
+            Object.keys(targetMcpRes.data.mcpServers).length === 0);
+        if (targetEmpty) {
+          await writeJsonIfChanged(targetCatalogPath, { mcpServers: sourceServers });
+          migratedMcps = sourceNames.sort((a, b) => a.localeCompare(b));
+        }
+      }
+    }
+  }
+
+  if (normalizeConfigPath(sourceSkillsDir) !== normalizeConfigPath(targetSkillsDir)) {
+    if (await pathExists(sourceSkillsDir)) {
+      const sourceEntries = await fs.readdir(sourceSkillsDir, { withFileTypes: true }).catch(() => []);
+      if (sourceEntries.length > 0) {
+        const targetExists = await pathExists(targetSkillsDir);
+        const targetEntries = targetExists
+          ? await fs.readdir(targetSkillsDir, { withFileTypes: true }).catch(() => [])
+          : [];
+        if (targetEntries.length === 0) {
+          await fs.mkdir(targetSkillsDir, { recursive: true });
+          for (const entry of sourceEntries) {
+            const srcPath = path.join(sourceSkillsDir, entry.name);
+            const destPath = path.join(targetSkillsDir, entry.name);
+            await fs.cp(srcPath, destPath, { recursive: true });
+            migratedSkills.push(entry.name);
+          }
+          migratedSkills.sort((a, b) => a.localeCompare(b));
+        }
+      }
+    }
+  }
+
+  return { migratedMcps, migratedSkills };
+}
+
+/**
  * Inicializa de forma segura la carpeta de skills del catálogo y el archivo catálogo maestro de MCPs.
+ * Si el destino está vacío y existe un catálogo previo (por ejemplo el legado ~/agy-quickpick al usar
+ * globalStorageUri por defecto), copia sus MCPs y skills automáticamente sin borrar el origen.
  * Si el catálogo de MCPs no existe aún, importa los servidores existentes desde ~/.gemini/config/mcp_config.json.
  * Si el catálogo ya existe, importa únicamente los servidores nuevos del global que aún no estén en el catálogo,
  * sin sobrescribir entradas existentes ni vaciar la configuración global.
- * @param {{ catalogPath: string, globalConfigPath: string, skillsCatalogDir: string }} paths
- * @returns {Promise<{ catalogPath: string, skillsCatalogDir: string, createdCatalogFile: boolean, mergedCatalogFile: boolean, createdSkillsDir: boolean, importedMcpNames: string[], globalMcpInvalidJson: boolean, catalogMcpInvalidJson: boolean, alreadyInitialized: boolean }>}
+ * @param {{ catalogDir?: string, catalogPath: string, globalConfigPath: string, skillsCatalogDir: string, legacyCatalogDir?: string }} paths
+ * @returns {Promise<{ catalogPath: string, skillsCatalogDir: string, createdCatalogFile: boolean, mergedCatalogFile: boolean, createdSkillsDir: boolean, importedMcpNames: string[], migratedFromLegacy: boolean, migratedMcpNames: string[], migratedSkillNames: string[], globalMcpInvalidJson: boolean, catalogMcpInvalidJson: boolean, alreadyInitialized: boolean }>}
  */
-async function initializeCatalogPaths({ catalogPath, globalConfigPath, skillsCatalogDir }) {
+async function initializeCatalogPaths({
+  catalogDir,
+  catalogPath,
+  globalConfigPath,
+  skillsCatalogDir,
+  legacyCatalogDir
+}) {
   let createdSkillsDir = false;
   let createdCatalogFile = false;
   let mergedCatalogFile = false;
   /** @type {string[]} */
   let importedMcpNames = [];
+  let migratedFromLegacy = false;
+  /** @type {string[]} */
+  let migratedMcpNames = [];
+  /** @type {string[]} */
+  let migratedSkillNames = [];
   let globalMcpInvalidJson = false;
   let catalogMcpInvalidJson = false;
 
+  if (catalogDir) {
+    await fs.mkdir(catalogDir, { recursive: true });
+  }
+
+  const skillsDirExistedBefore = await pathExists(skillsCatalogDir);
+  const catalogFileExistedBefore = await pathExists(catalogPath);
+
+  if (legacyCatalogDir && (await pathExists(legacyCatalogDir))) {
+    const legacyMigration = await copyCatalogIfTargetEmpty({
+      sourceCatalogPath: path.join(legacyCatalogDir, 'mcp_config.json'),
+      sourceSkillsDir: path.join(legacyCatalogDir, 'skills'),
+      targetCatalogPath: catalogPath,
+      targetSkillsDir: skillsCatalogDir
+    });
+    migratedMcpNames = legacyMigration.migratedMcps;
+    migratedSkillNames = legacyMigration.migratedSkills;
+    migratedFromLegacy = migratedMcpNames.length > 0 || migratedSkillNames.length > 0;
+  }
+
   if (!(await pathExists(skillsCatalogDir))) {
     await fs.mkdir(skillsCatalogDir, { recursive: true });
+    createdSkillsDir = true;
+  } else if (!skillsDirExistedBefore) {
     createdSkillsDir = true;
   }
 
@@ -921,29 +1018,34 @@ async function initializeCatalogPaths({ catalogPath, globalConfigPath, skillsCat
     importedMcpNames = Object.keys(globalServers).sort((a, b) => a.localeCompare(b));
     await writeJsonIfChanged(catalogPath, { mcpServers: globalServers });
     createdCatalogFile = true;
-  } else if (Object.keys(globalServers).length > 0) {
-    const catalogRes = await readJsonFile(catalogPath);
-    if (catalogRes.error) {
-      catalogMcpInvalidJson = true;
-    } else {
-      const existingData = isPlainObject(catalogRes.data) ? catalogRes.data : {};
-      const existingServers = isPlainObject(existingData.mcpServers) ? existingData.mcpServers : {};
-      /** @type {Record<string, any>} */
-      const mergedServers = { ...existingServers };
-      /** @type {string[]} */
-      const addedNames = [];
+  } else {
+    if (!catalogFileExistedBefore) {
+      createdCatalogFile = true;
+    }
+    if (Object.keys(globalServers).length > 0) {
+      const catalogRes = await readJsonFile(catalogPath);
+      if (catalogRes.error) {
+        catalogMcpInvalidJson = true;
+      } else {
+        const existingData = isPlainObject(catalogRes.data) ? catalogRes.data : {};
+        const existingServers = isPlainObject(existingData.mcpServers) ? existingData.mcpServers : {};
+        /** @type {Record<string, any>} */
+        const mergedServers = { ...existingServers };
+        /** @type {string[]} */
+        const addedNames = [];
 
-      for (const [name, config] of Object.entries(globalServers)) {
-        if (!Object.prototype.hasOwnProperty.call(existingServers, name)) {
-          mergedServers[name] = config;
-          addedNames.push(name);
+        for (const [name, config] of Object.entries(globalServers)) {
+          if (!Object.prototype.hasOwnProperty.call(existingServers, name)) {
+            mergedServers[name] = config;
+            addedNames.push(name);
+          }
         }
-      }
 
-      if (addedNames.length > 0) {
-        importedMcpNames = addedNames.sort((a, b) => a.localeCompare(b));
-        await writeJsonIfChanged(catalogPath, { ...existingData, mcpServers: mergedServers });
-        mergedCatalogFile = true;
+        if (addedNames.length > 0) {
+          importedMcpNames = addedNames.sort((a, b) => a.localeCompare(b));
+          await writeJsonIfChanged(catalogPath, { ...existingData, mcpServers: mergedServers });
+          mergedCatalogFile = true;
+        }
       }
     }
   }
@@ -955,9 +1057,13 @@ async function initializeCatalogPaths({ catalogPath, globalConfigPath, skillsCat
     mergedCatalogFile,
     createdSkillsDir,
     importedMcpNames,
+    migratedFromLegacy,
+    migratedMcpNames,
+    migratedSkillNames,
     globalMcpInvalidJson,
     catalogMcpInvalidJson,
-    alreadyInitialized: !createdCatalogFile && !mergedCatalogFile && !createdSkillsDir
+    alreadyInitialized:
+      !createdCatalogFile && !mergedCatalogFile && !createdSkillsDir && !migratedFromLegacy
   };
 }
 
@@ -1813,28 +1919,48 @@ async function resolveCatalogRevealTarget(catalogDir, catalogPath, skillsCatalog
 }
 
 /**
+ * Devuelve la ruta del catálogo legado v1.x (~/agy-quickpick) solo cuando el usuario está usando
+ * el almacenamiento por defecto (sin catalogDir personalizado).
+ * @returns {string | undefined}
+ */
+function getLegacyCatalogDirIfApplicable() {
+  const settings = getExtensionSettings();
+  if (settings.catalogDir) {
+    return undefined;
+  }
+  return path.join(os.homedir(), 'agy-quickpick');
+}
+
+/**
  * Comando: abre la carpeta del catálogo en el explorador de archivos del sistema,
  * asegurando primero que el directorio y los catálogos (mcp_config.json y skills/) estén inicializados.
  */
 async function openCatalogFolder() {
   const { catalogDir, catalogPath, globalConfigPath, skillsCatalogDir } = getGlobalPaths();
-  await fs.mkdir(catalogDir, { recursive: true });
-  await initializeCatalogPaths({ catalogPath, globalConfigPath, skillsCatalogDir });
+  await initializeCatalogPaths({
+    catalogDir,
+    catalogPath,
+    globalConfigPath,
+    skillsCatalogDir,
+    legacyCatalogDir: getLegacyCatalogDirIfApplicable()
+  });
   const targetPath = await resolveCatalogRevealTarget(catalogDir, catalogPath, skillsCatalogDir);
   await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(targetPath));
 }
 
 /**
- * Ejecuta la inicialización segura del catálogo y muestra acciones de onboarding si se creó algo nuevo.
+ * Ejecuta la inicialización segura del catálogo y muestra acciones de onboarding si se creó o migró algo nuevo.
  * @param {{ interactive?: boolean }} [options]
  */
 async function runInitializeCatalog(options = {}) {
   const { interactive = false } = options;
-  const { catalogPath, globalConfigPath, skillsCatalogDir, pathFormat } = getGlobalPaths();
+  const { catalogDir, catalogPath, globalConfigPath, skillsCatalogDir, pathFormat } = getGlobalPaths();
   const result = await initializeCatalogPaths({
+    catalogDir,
     catalogPath,
     globalConfigPath,
-    skillsCatalogDir
+    skillsCatalogDir,
+    legacyCatalogDir: getLegacyCatalogDirIfApplicable()
   });
 
   const selectActionLabel = t('Select MCPs and Skills');
@@ -1885,7 +2011,17 @@ async function runInitializeCatalog(options = {}) {
   }
 
   const details = [];
-  if (result.createdCatalogFile) {
+  if (result.migratedFromLegacy) {
+    const migratedParts = [];
+    if (result.migratedMcpNames.length > 0) {
+      migratedParts.push(t('{0} MCPs', result.migratedMcpNames.length));
+    }
+    if (result.migratedSkillNames.length > 0) {
+      migratedParts.push(t('{0} skills', result.migratedSkillNames.length));
+    }
+    details.push(t('migrated {0} from ~/agy-quickpick', migratedParts.join(t(' and '))));
+  }
+  if (result.createdCatalogFile && !result.migratedFromLegacy) {
     if (result.importedMcpNames.length > 0) {
       details.push(
         t(
@@ -1906,7 +2042,7 @@ async function runInitializeCatalog(options = {}) {
       )
     );
   }
-  if (result.createdSkillsDir) {
+  if (result.createdSkillsDir && result.migratedSkillNames.length === 0) {
     details.push(
       t('created the skills folder at {0}', formatConfigPath(skillsCatalogDir, pathFormat))
     );
@@ -1997,16 +2133,26 @@ function activate(context) {
     'agy-quickpick.manageWorkspaceSkills',
     manageWorkspaceSkills
   );
-  const syncDisposable = vscode.commands.registerCommand('agy-quickpick.syncMcps', () =>
-    syncCurrentWorkspace({ notify: true })
-  );
-  const initDisposable = vscode.commands.registerCommand('agy-quickpick.initializeCatalog', () =>
-    runInitializeCatalog({ interactive: true })
-  );
+  const syncDisposable = vscode.commands.registerCommand('agy-quickpick.syncMcps', async () => {
+    await runInitializeCatalog({ interactive: false });
+    await syncCurrentWorkspace({ notify: true });
+  });
   const openCatalogDisposable = vscode.commands.registerCommand(
     'agy-quickpick.openCatalogFolder',
     openCatalogFolder
   );
+
+  let lastCatalogPaths = null;
+  try {
+    const initialPaths = getGlobalPaths();
+    lastCatalogPaths = {
+      catalogDir: initialPaths.catalogDir,
+      catalogPath: initialPaths.catalogPath,
+      skillsCatalogDir: initialPaths.skillsCatalogDir
+    };
+  } catch {
+    lastCatalogPaths = null;
+  }
 
   const foldersDisposable = vscode.workspace.onDidChangeWorkspaceFolders(() => {
     syncCurrentWorkspace({ notify: false }).catch((err) => {
@@ -2024,7 +2170,32 @@ function activate(context) {
 
   const configDisposable = vscode.workspace.onDidChangeConfiguration((event) => {
     if (event && typeof event.affectsConfiguration === 'function' && event.affectsConfiguration(CONFIG_SECTION)) {
-      syncCurrentWorkspace({ notify: false }).catch((err) => {
+      (async () => {
+        const catalogPathChanged =
+          event.affectsConfiguration(`${CONFIG_SECTION}.catalogDir`) ||
+          event.affectsConfiguration(`${CONFIG_SECTION}.mcpCatalogPath`) ||
+          event.affectsConfiguration(`${CONFIG_SECTION}.skillsCatalogDir`);
+
+        if (catalogPathChanged) {
+          const nextPaths = getGlobalPaths();
+          if (lastCatalogPaths) {
+            await copyCatalogIfTargetEmpty({
+              sourceCatalogPath: lastCatalogPaths.catalogPath,
+              sourceSkillsDir: lastCatalogPaths.skillsCatalogDir,
+              targetCatalogPath: nextPaths.catalogPath,
+              targetSkillsDir: nextPaths.skillsCatalogDir
+            });
+          }
+          await runInitializeCatalog({ interactive: false });
+          lastCatalogPaths = {
+            catalogDir: nextPaths.catalogDir,
+            catalogPath: nextPaths.catalogPath,
+            skillsCatalogDir: nextPaths.skillsCatalogDir
+          };
+        }
+
+        await syncCurrentWorkspace({ notify: false });
+      })().catch((err) => {
         console.error('Agy QuickPick sync error (configuration change):', err);
       });
     }
@@ -2037,7 +2208,6 @@ function activate(context) {
     manageGlobalSkillsDisposable,
     manageWorkspaceSkillsDisposable,
     syncDisposable,
-    initDisposable,
     openCatalogDisposable,
     foldersDisposable,
     focusDisposable,
@@ -2071,6 +2241,7 @@ module.exports = {
   setWorkspaceProfile,
   resolveFsPath,
   formatConfigPath,
+  copyCatalogIfTargetEmpty,
   initializeCatalogPaths,
   resolveCatalogRevealTarget,
   openCatalogFolder,
