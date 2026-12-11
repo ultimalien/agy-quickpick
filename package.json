@@ -2,7 +2,7 @@
   "name": "agy-quickpick",
   "displayName": "Agy QuickPick",
   "description": "Toggle Antigravity MCP servers and Skills per project from a single QuickPick—auto-switching your active profile whenever you change projects or windows.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "publisher": "ultimalien",
   "license": "MIT",
   "repository": {

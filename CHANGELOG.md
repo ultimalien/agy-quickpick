@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.1.0](https://github.com/ultimalien/agy-quickpick/compare/v2.0.0...v2.1.0) (2026-12-11)
+
+
+### Features
+
+* auto-migrate legacy catalog and automate initialization ([7015ccb](https://github.com/ultimalien/agy-quickpick/commit/7015ccbd43ec9aa7488c68a21de96752265aab1f))
+
+
+### Bug Fixes
+
+* open catalog folder directly in OS file explorer without selecting a file ([923858f](https://github.com/ultimalien/agy-quickpick/commit/923858fcade10fdb2c906610e70ada15ea0d2af5))
+* open catalog folder with revealFileInOS for Windows and non-ASCII paths ([afdbfa7](https://github.com/ultimalien/agy-quickpick/commit/afdbfa78500d5e3c9926745c6c84815341fa106b))
+
 ## [2.0.0](https://github.com/ultimalien/agy-quickpick/compare/v1.7.1...v2.0.0) (2026-12-11)
 
 
