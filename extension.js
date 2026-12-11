@@ -1791,15 +1791,37 @@ async function manageWorkspaceSkills() {
 }
 
 /**
- * Comando: abre la carpeta del catálogo en el explorador de archivos del sistema
- * (inicializándola primero si aún no existe).
+ * Determina el mejor objetivo dentro del catálogo para revelar en el explorador del SO
+ * de modo que se abra directamente la carpeta del catálogo (sin errores de URL file:// en Windows/tildes).
+ * @param {string} catalogDir
+ * @param {string} catalogPath
+ * @param {string} skillsCatalogDir
+ * @returns {Promise<string>}
+ */
+async function resolveCatalogRevealTarget(catalogDir, catalogPath, skillsCatalogDir) {
+  const normCatalogDir = normalizeConfigPath(catalogDir);
+  const isInsideCatalogDir = (candidatePath) =>
+    normalizeConfigPath(path.dirname(candidatePath)) === normCatalogDir;
+
+  if (isInsideCatalogDir(catalogPath) && (await pathExists(catalogPath))) {
+    return catalogPath;
+  }
+  if (isInsideCatalogDir(skillsCatalogDir) && (await pathExists(skillsCatalogDir))) {
+    return skillsCatalogDir;
+  }
+  return catalogDir;
+}
+
+/**
+ * Comando: abre la carpeta del catálogo en el explorador de archivos del sistema,
+ * asegurando primero que el directorio y los catálogos (mcp_config.json y skills/) estén inicializados.
  */
 async function openCatalogFolder() {
   const { catalogDir, catalogPath, globalConfigPath, skillsCatalogDir } = getGlobalPaths();
-  if (!(await pathExists(catalogDir))) {
-    await initializeCatalogPaths({ catalogPath, globalConfigPath, skillsCatalogDir });
-  }
-  await vscode.env.openExternal(vscode.Uri.file(catalogDir));
+  await fs.mkdir(catalogDir, { recursive: true });
+  await initializeCatalogPaths({ catalogPath, globalConfigPath, skillsCatalogDir });
+  const targetPath = await resolveCatalogRevealTarget(catalogDir, catalogPath, skillsCatalogDir);
+  await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(targetPath));
 }
 
 /**
@@ -2050,6 +2072,7 @@ module.exports = {
   resolveFsPath,
   formatConfigPath,
   initializeCatalogPaths,
+  resolveCatalogRevealTarget,
   openCatalogFolder,
   applyWorkspacePath,
   writeJsonIfChanged,
