@@ -7,7 +7,6 @@ const os = require('os');
 
 const CONFIG_SECTION = 'agy-quickpick';
 const WORKSPACE_PROFILES_KEY = 'agy-quickpick.workspaceProfiles';
-const DEFAULT_CATALOG_DIR = '~/agy-quickpick';
 const DEFAULT_GLOBAL_CONFIG_DIR = '~/.gemini/config';
 const DEFAULT_PROJECT_CONFIG_DIR = '.agents';
 const DEFAULT_PATH_FORMAT = 'posix';
@@ -264,7 +263,7 @@ async function setWorkspaceProfile(workspaceState, folderOrPath, partialProfile)
 
 /**
  * Devuelve las rutas globales de catálogos y configuración activa según la configuración parametrizada.
- * Si catalogDir está vacío, usa context.globalStorageUri (con fallback a ~/agy-quickpick).
+ * Si catalogDir está vacío, usa context.globalStorageUri.
  * @param {Partial<{ catalogDir: string, mcpCatalogPath: string, skillsCatalogDir: string, globalConfigDir: string, projectConfigDir: string, pathFormat: 'posix' | 'native', globalStoragePath: string }>} [overrides]
  * @returns {{ catalogDir: string, catalogPath: string, globalConfigDir: string, globalConfigPath: string, skillsCatalogDir: string, globalSkillsDir: string, globalSkillsConfigPath: string, projectConfigDir: string, pathFormat: 'posix' | 'native' }}
  */
@@ -274,7 +273,10 @@ function getGlobalPaths(overrides) {
     overrides && typeof overrides.globalStoragePath === 'string' && overrides.globalStoragePath.trim()
       ? overrides.globalStoragePath.trim()
       : extensionGlobalStoragePath;
-  const effectiveCatalogDir = settings.catalogDir || rawStoragePath || DEFAULT_CATALOG_DIR;
+  const effectiveCatalogDir = settings.catalogDir || rawStoragePath;
+  if (!effectiveCatalogDir) {
+    throw new Error('Catalog directory is not configured and extension globalStorageUri is unavailable.');
+  }
   const catalogDir = resolveFsPath(effectiveCatalogDir);
   const globalConfigDir = resolveFsPath(settings.globalConfigDir);
   const catalogPath = settings.mcpCatalogPath
@@ -721,69 +723,7 @@ function isSkillsCatalogPath(entryPath, skillsCatalogDir) {
 }
 
 /**
- * Evalúa si un nombre de carpeta coincide con un patrón de skills.json.
- * @param {string} dirName
- * @param {string} pattern
- * @returns {boolean}
- */
-function matchesSkillPattern(dirName, pattern) {
-  if (typeof pattern !== 'string') {
-    return false;
-  }
-  if (dirName === pattern) {
-    return true;
-  }
-  try {
-    return new RegExp(`^(?:${pattern})$`).test(dirName);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Obtiene el conjunto de dirNames activos desde la entrada del catálogo en .agents/skills.json.
- * @param {any} skillsJsonData
- * @param {string} skillsCatalogDir
- * @param {string[]} availableDirNames
- * @returns {Set<string>}
- */
-function getActiveCatalogSkills(skillsJsonData, skillsCatalogDir, availableDirNames) {
-  const active = new Set();
-  if (!isPlainObject(skillsJsonData) || !Array.isArray(skillsJsonData.entries)) {
-    return active;
-  }
-
-  for (const entry of skillsJsonData.entries) {
-    if (!isPlainObject(entry) || !isSkillsCatalogPath(entry.path, skillsCatalogDir)) {
-      continue;
-    }
-
-    const excludes = Array.isArray(entry.exclude) ? entry.exclude : [];
-    const isExcluded = (dirName) => excludes.some((pattern) => matchesSkillPattern(dirName, pattern));
-
-    if (Array.isArray(entry.include_only)) {
-      for (const dirName of availableDirNames) {
-        if (
-          entry.include_only.some((pattern) => matchesSkillPattern(dirName, pattern)) &&
-          !isExcluded(dirName)
-        ) {
-          active.add(dirName);
-        }
-      }
-    } else {
-      for (const dirName of availableDirNames) {
-        if (!isExcluded(dirName)) {
-          active.add(dirName);
-        }
-      }
-    }
-  }
-
-  return active;
-}
-
-/**
- * Construye el siguiente objeto para .agents/skills.json preservando inherits y otros entries.
+ * Construye el siguiente objeto para ~/.gemini/config/skills.json preservando inherits y otros entries.
  * @param {any} existingData
  * @param {string[]} selectedDirNames
  * @param {string} skillsCatalogDir
@@ -1516,7 +1456,7 @@ async function selectContext() {
 
 /**
  * Comando auxiliar: mueve carpetas de skills entre ~/.gemini/config/skills (globales fijas)
- * y ~/agy-quickpick/skills (seleccionables por proyecto).
+ * y <catalogDir>/skills (seleccionables por proyecto).
  */
 async function manageGlobalSkills() {
   const { globalSkillsDir, skillsCatalogDir } = getGlobalPaths();
@@ -1637,6 +1577,205 @@ async function manageGlobalSkills() {
   const summary = [];
   if (movedToGlobal.length > 0) {
     summary.push(t('to global ({0})', movedToGlobal.join(', ')));
+  }
+  if (movedToCatalog.length > 0) {
+    summary.push(t('to catalog ({0})', movedToCatalog.join(', ')));
+  }
+
+  if (summary.length > 0) {
+    vscode.window.showInformationMessage(t('Skills moved: {0}.', summary.join(' · ')));
+    await reloadIdeWindow();
+  }
+}
+
+/**
+ * Mueve carpetas de skills entre <workspace>/.agents/skills y el catálogo de skills,
+ * actualizando el perfil de workspaceState y sincronizando ~/.gemini/config/skills.json.
+ * @param {{ folder: vscode.WorkspaceFolder | string, toWorkspace: string[], toCatalog: string[], workspaceSkillsDir: string, skillsCatalogDir: string, globalSkillsConfigPath: string, pathFormat?: 'posix' | 'native', workspaceState?: vscode.Memento | null }} params
+ * @returns {Promise<{ movedToWorkspace: string[], movedToCatalog: string[], errors: string[], syncResult?: Awaited<ReturnType<typeof syncWorkspaceSkillsToGlobal>> }>}
+ */
+async function applyWorkspaceSkillMoves({
+  folder,
+  toWorkspace,
+  toCatalog,
+  workspaceSkillsDir,
+  skillsCatalogDir,
+  globalSkillsConfigPath,
+  pathFormat = DEFAULT_PATH_FORMAT,
+  workspaceState = extensionWorkspaceState
+}) {
+  /** @type {string[]} */
+  const movedToWorkspace = [];
+  /** @type {string[]} */
+  const movedToCatalog = [];
+  /** @type {string[]} */
+  const errors = [];
+
+  for (const dirName of toWorkspace) {
+    try {
+      await moveDirectory(
+        path.join(skillsCatalogDir, dirName),
+        path.join(workspaceSkillsDir, dirName)
+      );
+      movedToWorkspace.push(dirName);
+    } catch (err) {
+      errors.push(`${dirName}: ${err && err.message ? err.message : String(err)}`);
+    }
+  }
+
+  for (const dirName of toCatalog) {
+    try {
+      await moveDirectory(
+        path.join(workspaceSkillsDir, dirName),
+        path.join(skillsCatalogDir, dirName)
+      );
+      movedToCatalog.push(dirName);
+    } catch (err) {
+      errors.push(`${dirName}: ${err && err.message ? err.message : String(err)}`);
+    }
+  }
+
+  let syncResult;
+  if (movedToWorkspace.length > 0 || movedToCatalog.length > 0) {
+    const currentProfile = getWorkspaceProfile(workspaceState, folder);
+    const nextSkills = new Set(currentProfile.skills);
+    for (const dirName of movedToWorkspace) {
+      nextSkills.delete(dirName);
+    }
+    for (const dirName of movedToCatalog) {
+      nextSkills.add(dirName);
+    }
+    await setWorkspaceProfile(workspaceState, folder, {
+      skills: Array.from(nextSkills)
+    });
+
+    const syncPaths = getOpenWorkspacePaths(folder);
+    syncResult = await syncWorkspaceSkillsToGlobal(
+      syncPaths,
+      globalSkillsConfigPath,
+      skillsCatalogDir,
+      { pathFormat, workspaceState }
+    );
+  }
+
+  return { movedToWorkspace, movedToCatalog, errors, syncResult };
+}
+
+/**
+ * Comando auxiliar: mueve carpetas de skills entre <workspace>/.agents/skills (locales al proyecto)
+ * y <catalogDir>/skills (catálogo reutilizable).
+ */
+async function manageWorkspaceSkills() {
+  const folder = await resolveWorkspaceFolder(t('Choose the workspace to move skills'));
+  if (!folder) {
+    return;
+  }
+
+  const { skillsCatalogDir, globalSkillsConfigPath, projectConfigDir, pathFormat } = getGlobalPaths();
+  const workspacePath = getWorkspacePath(folder);
+  const workspaceSkillsDir = path.join(
+    resolveFsPath(projectConfigDir || DEFAULT_PROJECT_CONFIG_DIR, workspacePath),
+    'skills'
+  );
+
+  const [workspaceRes, catalogRes] = await Promise.all([
+    listSkillsInDir(workspaceSkillsDir),
+    listSkillsInDir(skillsCatalogDir)
+  ]);
+
+  const workspaceMap = new Map(workspaceRes.skills.map((skill) => [skill.dirName, skill]));
+  const catalogMap = new Map(catalogRes.skills.map((skill) => [skill.dirName, skill]));
+
+  /** @type {string[]} */
+  const collisions = [];
+  /** @type {Array<{ label: string, description: string, detail?: string, picked: boolean, dirName: string, wasWorkspace: boolean }>} */
+  const items = [];
+
+  const allDirNames = Array.from(
+    new Set([...workspaceMap.keys(), ...catalogMap.keys()])
+  ).sort((a, b) => a.localeCompare(b));
+
+  for (const dirName of allDirNames) {
+    const inWorkspace = workspaceMap.has(dirName);
+    const inCatalog = catalogMap.has(dirName);
+    if (inWorkspace && inCatalog) {
+      collisions.push(dirName);
+      continue;
+    }
+    const skill = inWorkspace ? workspaceMap.get(dirName) : catalogMap.get(dirName);
+    if (!skill) {
+      continue;
+    }
+    items.push({
+      label: skill.name,
+      description: inWorkspace ? t('workspace (local to project)') : t('catalog (per project)'),
+      detail: skill.description || undefined,
+      picked: inWorkspace,
+      dirName,
+      wasWorkspace: inWorkspace
+    });
+  }
+
+  if (collisions.length > 0) {
+    vscode.window.showWarningMessage(
+      t(
+        'Skipped duplicate skills present in both workspace and catalog: {0}. Resolve them manually to avoid overwrites.',
+        collisions.join(', ')
+      )
+    );
+  }
+
+  if (items.length === 0) {
+    vscode.window.showInformationMessage(
+      t('No movable skills found in {0} or {1}.', workspaceSkillsDir, skillsCatalogDir)
+    );
+    return;
+  }
+
+  const selected = await vscode.window.showQuickPick(items, {
+    canPickMany: true,
+    matchOnDescription: true,
+    matchOnDetail: true,
+    title: t('Agy QuickPick: Move Skills Between Workspace and Catalog'),
+    placeHolder: t('Checked = local workspace ({0}/skills) · Unchecked = catalog', projectConfigDir)
+  });
+
+  if (selected === undefined) {
+    return;
+  }
+
+  const selectedSet = new Set(selected.map((item) => item.dirName));
+  const toWorkspace = items
+    .filter((item) => !item.wasWorkspace && selectedSet.has(item.dirName))
+    .map((item) => item.dirName);
+  const toCatalog = items
+    .filter((item) => item.wasWorkspace && !selectedSet.has(item.dirName))
+    .map((item) => item.dirName);
+
+  if (toWorkspace.length === 0 && toCatalog.length === 0) {
+    vscode.window.showInformationMessage(t('No changes in skill locations.'));
+    return;
+  }
+
+  const { movedToWorkspace, movedToCatalog, errors } = await applyWorkspaceSkillMoves({
+    folder,
+    toWorkspace,
+    toCatalog,
+    workspaceSkillsDir,
+    skillsCatalogDir,
+    globalSkillsConfigPath,
+    pathFormat
+  });
+
+  if (errors.length > 0) {
+    vscode.window.showErrorMessage(
+      t('Some skills could not be moved: {0}', errors.join('; '))
+    );
+  }
+
+  const summary = [];
+  if (movedToWorkspace.length > 0) {
+    summary.push(t('to workspace ({0})', movedToWorkspace.join(', ')));
   }
   if (movedToCatalog.length > 0) {
     summary.push(t('to catalog ({0})', movedToCatalog.join(', ')));
@@ -1829,6 +1968,10 @@ function activate(context) {
     'agy-quickpick.manageGlobalSkills',
     manageGlobalSkills
   );
+  const manageWorkspaceSkillsDisposable = vscode.commands.registerCommand(
+    'agy-quickpick.manageWorkspaceSkills',
+    manageWorkspaceSkills
+  );
   const syncDisposable = vscode.commands.registerCommand('agy-quickpick.syncMcps', () =>
     syncCurrentWorkspace({ notify: true })
   );
@@ -1867,6 +2010,7 @@ function activate(context) {
     selectMcpsDisposable,
     selectSkillsDisposable,
     manageGlobalSkillsDisposable,
+    manageWorkspaceSkillsDisposable,
     syncDisposable,
     initDisposable,
     openCatalogDisposable,
@@ -1911,7 +2055,8 @@ module.exports = {
   parseSkillFrontmatter,
   listSkillsInDir,
   isSkillsCatalogPath,
-  getActiveCatalogSkills,
   buildNextSkillsConfig,
-  moveDirectory
+  moveDirectory,
+  applyWorkspaceSkillMoves,
+  manageWorkspaceSkills
 };

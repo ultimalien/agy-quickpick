@@ -1,8 +1,8 @@
 # Agy QuickPick
 
-![Agy QuickPick](.github/social-preview.png)
+![Agy QuickPick](https://raw.githubusercontent.com/ultimalien/agy-quickpick/main/.github/social-preview.png)
 
-Toggle which Antigravity MCP servers and Skills are active per project from a single QuickPick (`Ctrl+Alt+M`). Selections are stored internally per workspace in IDE storage (`workspaceState`)—without creating files or exposing secrets inside your repositories—and automatically synced to `~/.gemini/config/` whenever you switch projects or IDE windows.
+Toggle which Antigravity MCP servers and Skills are active per project from a single QuickPick (`Ctrl+Alt+M`)—keeping your agent context lean and auto-synced. Selections are stored internally per workspace in IDE storage (`workspaceState`)—without creating files or exposing secrets inside your repositories—and automatically synced to `~/.gemini/config/` whenever you switch projects or IDE windows.
 
 ## How It Works
 
@@ -16,6 +16,7 @@ Toggle which Antigravity MCP servers and Skills are active per project from a si
   - Updates `~/.gemini/config/skills.json` with the skills catalog entry using `include_only`, preserving `inherits` and any other global entries (selecting 0 skills removes the catalog entry).
   - Runs `workbench.action.webview.reloadWebviewAction` once only if a global config file on disk actually changed.
 - **Move skills between global and catalog**: **`Agy QuickPick: Move Skills Between Global and Catalog`** lets you choose which skills stay always-on globally in `~/.gemini/config/skills/` and which move into the per-project catalog at `<catalogDir>/skills/`.
+- **Move skills between workspace and catalog**: **`Agy QuickPick: Move Skills Between Workspace and Catalog`** lets you move skills between the current project's `<workspace>/.agents/skills/` folder and the reusable catalog at `<catalogDir>/skills/`, automatically updating the workspace's active skill profile and syncing `~/.gemini/config/skills.json`.
 - **Automatic sync & refresh**: when opening the IDE, switching project windows, changing multi-root workspace folders, changing `agy-quickpick.*` settings, or running manual sync, updates `~/.gemini/config/mcp_config.json` (leaving `{ "mcpServers": {} }` if the project has no MCPs selected) and `~/.gemini/config/skills.json` (removing the catalog entry if the project has no skills selected). Skips writing and reloading if files are already identical.
 - **Localization**: supports English (default) and Spanish (`es`) automatically based on the IDE display language (`package.nls*.json` and `l10n/bundle.l10n*.json`).
 
@@ -27,7 +28,7 @@ All paths are configurable via IDE settings (`agy-quickpick.*`) and support `~` 
 - `agy-quickpick.mcpCatalogPath` (optional): path to the master MCP catalog file; defaults to `<catalogDir>/mcp_config.json` when empty.
 - `agy-quickpick.skillsCatalogDir` (optional): path to the skills catalog folder; defaults to `<catalogDir>/skills` when empty.
 - `agy-quickpick.globalConfigDir` (default: `~/.gemini/config`): Antigravity global configuration directory.
-- `agy-quickpick.projectConfigDir` (default: `.agents`): Antigravity workspace configuration directory inside each project.
+- `agy-quickpick.projectConfigDir` (default: `.agents`): Antigravity workspace configuration directory inside each project (used to locate `<workspace>/<projectConfigDir>/skills/` when moving skills between workspace and catalog).
 - `agy-quickpick.pathFormat` (default: `posix`): single standard path format written to both `mcp_config.json` and `skills.json` (`posix` = forward slashes `/` and uppercase drive letter on Windows, e.g. `C:/Users/...`; `native` = OS-native separators).
 
 ## Usage
@@ -38,6 +39,7 @@ All paths are configurable via IDE settings (`agy-quickpick.*`) and support `~` 
   - **`Agy QuickPick: Select MCPs`**
   - **`Agy QuickPick: Select Skills`**
   - **`Agy QuickPick: Move Skills Between Global and Catalog`**
+  - **`Agy QuickPick: Move Skills Between Workspace and Catalog`**
   - **`Agy QuickPick: Sync MCPs and Skills to Global`**
   - **`Agy QuickPick: Initialize Catalog`**
   - **`Agy QuickPick: Open Catalog Folder`**

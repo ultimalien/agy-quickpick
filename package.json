@@ -50,6 +50,10 @@
         "title": "%command.manageGlobalSkills%"
       },
       {
+        "command": "agy-quickpick.manageWorkspaceSkills",
+        "title": "%command.manageWorkspaceSkills%"
+      },
+      {
         "command": "agy-quickpick.syncMcps",
         "title": "%command.syncMcps%"
       },
