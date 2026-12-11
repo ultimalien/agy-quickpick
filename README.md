@@ -4,7 +4,7 @@ Toggle which Antigravity MCP servers and Skills are active per project from a si
 
 ## How It Works
 
-- **Safe first-time initialization**: on first startup (or when running **`Agy QuickPick: Initialize Catalog`**), creates `~/agy-quickpick/skills/` if missing and seeds `~/agy-quickpick/mcp_config.json` with any existing servers from `~/.gemini/config/mcp_config.json` without wiping your active global MCPs until you configure the project. Offers quick actions to select MCPs/Skills or move skills into the catalog.
+- **Safe first-time initialization & catalog import**: on first startup (or when running **`Agy QuickPick: Initialize Catalog`**), creates `~/agy-quickpick/skills/` if missing and seeds `~/agy-quickpick/mcp_config.json` with any existing servers from `~/.gemini/config/mcp_config.json` without wiping your active global MCPs until you configure the project. If the catalog already exists, any new MCPs added manually to `~/.gemini/config/mcp_config.json` are merged into the catalog without overwriting existing entries. Offers quick actions to select MCPs/Skills or move skills into the catalog.
 - **Master MCP catalog**: reads `~/agy-quickpick/mcp_config.json` (configurable).
 - **Master Skills catalog**: scans subfolders containing `SKILL.md` inside `~/agy-quickpick/skills/` (a path Antigravity does not auto-discover globally).
 - **Unified selector (`Ctrl+Alt+M`)**: opens a single multi-select QuickPick with **MCPs** and **Skills** sections. When confirmed with `Enter`:
@@ -37,9 +37,17 @@ All paths are configurable via IDE settings (`agy-quickpick.*`) and support `~` 
   - **`Agy QuickPick: Sync MCPs and Skills to Global`**
   - **`Agy QuickPick: Initialize Catalog`**
 
+## Install
+
+Install directly from Open VSX / Antigravity IDE Extensions by searching for **`Agy QuickPick`** (`ultimalien.agy-quickpick`), or via CLI:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Antigravity IDE\bin\antigravity-ide.cmd" --install-extension ultimalien.agy-quickpick
+```
+
 ## Package and Install Locally
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build-vsix.ps1
-& "$env:LOCALAPPDATA\Programs\Antigravity IDE\bin\antigravity-ide.cmd" --install-extension .\agy-quickpick-1.6.0.vsix --force
+& "$env:LOCALAPPDATA\Programs\Antigravity IDE\bin\antigravity-ide.cmd" --install-extension .\agy-quickpick-<version>.vsix --force
 ```

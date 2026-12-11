@@ -878,47 +878,76 @@ async function pathExists(targetPath) {
 
 /**
  * Inicializa de forma segura la carpeta de skills del catálogo y el archivo catálogo maestro de MCPs.
- * Si el catálogo de MCPs no existe aún, importa los servidores existentes desde ~/.gemini/config/mcp_config.json
- * sin sobrescribir archivos existentes ni vaciar la configuración global.
+ * Si el catálogo de MCPs no existe aún, importa los servidores existentes desde ~/.gemini/config/mcp_config.json.
+ * Si el catálogo ya existe, importa únicamente los servidores nuevos del global que aún no estén en el catálogo,
+ * sin sobrescribir entradas existentes ni vaciar la configuración global.
  * @param {{ catalogPath: string, globalConfigPath: string, skillsCatalogDir: string }} paths
- * @returns {Promise<{ catalogPath: string, skillsCatalogDir: string, createdCatalogFile: boolean, createdSkillsDir: boolean, importedMcpNames: string[], globalMcpInvalidJson: boolean, alreadyInitialized: boolean }>}
+ * @returns {Promise<{ catalogPath: string, skillsCatalogDir: string, createdCatalogFile: boolean, mergedCatalogFile: boolean, createdSkillsDir: boolean, importedMcpNames: string[], globalMcpInvalidJson: boolean, catalogMcpInvalidJson: boolean, alreadyInitialized: boolean }>}
  */
 async function initializeCatalogPaths({ catalogPath, globalConfigPath, skillsCatalogDir }) {
   let createdSkillsDir = false;
   let createdCatalogFile = false;
+  let mergedCatalogFile = false;
   /** @type {string[]} */
   let importedMcpNames = [];
   let globalMcpInvalidJson = false;
+  let catalogMcpInvalidJson = false;
 
   if (!(await pathExists(skillsCatalogDir))) {
     await fs.mkdir(skillsCatalogDir, { recursive: true });
     createdSkillsDir = true;
   }
 
+  const globalRes = await readJsonFile(globalConfigPath);
+  /** @type {Record<string, any>} */
+  let globalServers = {};
+  if (globalRes.error) {
+    globalMcpInvalidJson = true;
+  } else if (globalRes.exists && globalRes.data && isPlainObject(globalRes.data.mcpServers)) {
+    globalServers = globalRes.data.mcpServers;
+  }
+
   if (!(await pathExists(catalogPath))) {
-    const globalRes = await readJsonFile(globalConfigPath);
-    /** @type {Record<string, any>} */
-    let initialServers = {};
-
-    if (globalRes.error) {
-      globalMcpInvalidJson = true;
-    } else if (globalRes.exists && globalRes.data && isPlainObject(globalRes.data.mcpServers)) {
-      initialServers = globalRes.data.mcpServers;
-      importedMcpNames = Object.keys(initialServers).sort((a, b) => a.localeCompare(b));
-    }
-
-    await writeJsonIfChanged(catalogPath, { mcpServers: initialServers });
+    importedMcpNames = Object.keys(globalServers).sort((a, b) => a.localeCompare(b));
+    await writeJsonIfChanged(catalogPath, { mcpServers: globalServers });
     createdCatalogFile = true;
+  } else if (Object.keys(globalServers).length > 0) {
+    const catalogRes = await readJsonFile(catalogPath);
+    if (catalogRes.error) {
+      catalogMcpInvalidJson = true;
+    } else {
+      const existingData = isPlainObject(catalogRes.data) ? catalogRes.data : {};
+      const existingServers = isPlainObject(existingData.mcpServers) ? existingData.mcpServers : {};
+      /** @type {Record<string, any>} */
+      const mergedServers = { ...existingServers };
+      /** @type {string[]} */
+      const addedNames = [];
+
+      for (const [name, config] of Object.entries(globalServers)) {
+        if (!Object.prototype.hasOwnProperty.call(existingServers, name)) {
+          mergedServers[name] = config;
+          addedNames.push(name);
+        }
+      }
+
+      if (addedNames.length > 0) {
+        importedMcpNames = addedNames.sort((a, b) => a.localeCompare(b));
+        await writeJsonIfChanged(catalogPath, { ...existingData, mcpServers: mergedServers });
+        mergedCatalogFile = true;
+      }
+    }
   }
 
   return {
     catalogPath,
     skillsCatalogDir,
     createdCatalogFile,
+    mergedCatalogFile,
     createdSkillsDir,
     importedMcpNames,
     globalMcpInvalidJson,
-    alreadyInitialized: !createdCatalogFile && !createdSkillsDir
+    catalogMcpInvalidJson,
+    alreadyInitialized: !createdCatalogFile && !mergedCatalogFile && !createdSkillsDir
   };
 }
 
@@ -1647,6 +1676,22 @@ async function runInitializeCatalog(options = {}) {
 
   if (result.alreadyInitialized) {
     if (interactive) {
+      if (result.globalMcpInvalidJson) {
+        vscode.window.showWarningMessage(
+          t(
+            'Could not import MCPs from {0} because it contains invalid JSON.',
+            formatConfigPath(globalConfigPath, pathFormat)
+          )
+        );
+      }
+      if (result.catalogMcpInvalidJson) {
+        vscode.window.showWarningMessage(
+          t(
+            'Could not update {0} because it contains invalid JSON.',
+            formatConfigPath(catalogPath, pathFormat)
+          )
+        );
+      }
       const choice = await vscode.window.showInformationMessage(
         t(
           'Catalog was already initialized ({0} · {1}).',
@@ -1674,6 +1719,14 @@ async function runInitializeCatalog(options = {}) {
     } else {
       details.push(t('created the MCP catalog'));
     }
+  } else if (result.mergedCatalogFile) {
+    details.push(
+      t(
+        'imported {0} new MCPs into the catalog ({1})',
+        result.importedMcpNames.length,
+        result.importedMcpNames.join(', ')
+      )
+    );
   }
   if (result.createdSkillsDir) {
     details.push(
@@ -1682,15 +1735,35 @@ async function runInitializeCatalog(options = {}) {
   }
 
   if (result.globalMcpInvalidJson) {
+    if (result.createdCatalogFile) {
+      vscode.window.showWarningMessage(
+        t(
+          'Could not import MCPs from {0} because it contains invalid JSON; created an empty catalog.',
+          formatConfigPath(globalConfigPath, pathFormat)
+        )
+      );
+    } else if (interactive) {
+      vscode.window.showWarningMessage(
+        t(
+          'Could not import MCPs from {0} because it contains invalid JSON.',
+          formatConfigPath(globalConfigPath, pathFormat)
+        )
+      );
+    }
+  }
+  if (result.catalogMcpInvalidJson && interactive) {
     vscode.window.showWarningMessage(
       t(
-        'Could not import MCPs from {0} because it contains invalid JSON; created an empty catalog.',
-        formatConfigPath(globalConfigPath, pathFormat)
+        'Could not update {0} because it contains invalid JSON.',
+        formatConfigPath(catalogPath, pathFormat)
       )
     );
   }
 
-  const message = t('Agy QuickPick initialized: {0}.', details.join(t(' and ')));
+  const message =
+    result.createdCatalogFile || result.createdSkillsDir
+      ? t('Agy QuickPick initialized: {0}.', details.join(t(' and ')))
+      : t('Agy QuickPick catalog updated: {0}.', details.join(t(' and ')));
   if (interactive) {
     const choice = await vscode.window.showInformationMessage(
       message,

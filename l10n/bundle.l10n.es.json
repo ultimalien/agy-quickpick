@@ -51,9 +51,13 @@
   "Move Skills to Catalog": "Mover skills al catálogo",
   "Catalog was already initialized ({0} · {1}).": "El catálogo ya estaba inicializado ({0} · {1}).",
   "imported {0} MCPs into the catalog ({1})": "se importaron {0} MCPs al catálogo ({1})",
+  "imported {0} new MCPs into the catalog ({1})": "se importaron {0} MCPs nuevos al catálogo ({1})",
   "created the MCP catalog": "se creó el catálogo de MCPs",
   "created the skills folder at {0}": "se creó la carpeta de skills en {0}",
   "Could not import MCPs from {0} because it contains invalid JSON; created an empty catalog.": "No se pudieron importar los MCPs desde {0} porque contiene JSON inválido; se creó un catálogo vacío.",
+  "Could not import MCPs from {0} because it contains invalid JSON.": "No se pudieron importar los MCPs desde {0} porque contiene JSON inválido.",
+  "Could not update {0} because it contains invalid JSON.": "No se pudo actualizar {0} porque contiene JSON inválido.",
   "Agy QuickPick initialized: {0}.": "Agy QuickPick inicializado: {0}.",
+  "Agy QuickPick catalog updated: {0}.": "Catálogo de Agy QuickPick actualizado: {0}.",
   " and ": " y "
 }
