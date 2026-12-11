@@ -1,0 +1,112 @@
+{
+  "name": "agy-quickpick",
+  "displayName": "Agy QuickPick",
+  "description": "Toggle Antigravity MCP servers and Skills per project from a single QuickPick—auto-switching your active profile whenever you change projects or windows.",
+  "version": "1.6.0",
+  "publisher": "ultimalien",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ultimalien/agy-quickpick.git"
+  },
+  "homepage": "https://github.com/ultimalien/agy-quickpick#readme",
+  "bugs": {
+    "url": "https://github.com/ultimalien/agy-quickpick/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "mcp",
+    "skills",
+    "quickpick"
+  ],
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "l10n": "./l10n",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "agy-quickpick.selectContext",
+        "title": "%command.selectContext%"
+      },
+      {
+        "command": "agy-quickpick.selectMcps",
+        "title": "%command.selectMcps%"
+      },
+      {
+        "command": "agy-quickpick.selectSkills",
+        "title": "%command.selectSkills%"
+      },
+      {
+        "command": "agy-quickpick.manageGlobalSkills",
+        "title": "%command.manageGlobalSkills%"
+      },
+      {
+        "command": "agy-quickpick.syncMcps",
+        "title": "%command.syncMcps%"
+      },
+      {
+        "command": "agy-quickpick.initializeCatalog",
+        "title": "%command.initializeCatalog%"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "agy-quickpick.selectContext",
+        "key": "ctrl+alt+m",
+        "mac": "cmd+alt+m"
+      }
+    ],
+    "configuration": {
+      "title": "%config.title%",
+      "properties": {
+        "agy-quickpick.catalogDir": {
+          "type": "string",
+          "default": "~/agy-quickpick",
+          "description": "%config.catalogDir.description%"
+        },
+        "agy-quickpick.mcpCatalogPath": {
+          "type": "string",
+          "default": "",
+          "description": "%config.mcpCatalogPath.description%"
+        },
+        "agy-quickpick.skillsCatalogDir": {
+          "type": "string",
+          "default": "",
+          "description": "%config.skillsCatalogDir.description%"
+        },
+        "agy-quickpick.globalConfigDir": {
+          "type": "string",
+          "default": "~/.gemini/config",
+          "description": "%config.globalConfigDir.description%"
+        },
+        "agy-quickpick.projectConfigDir": {
+          "type": "string",
+          "default": ".agents",
+          "description": "%config.projectConfigDir.description%"
+        },
+        "agy-quickpick.pathFormat": {
+          "type": "string",
+          "enum": [
+            "posix",
+            "native"
+          ],
+          "enumDescriptions": [
+            "%config.pathFormat.posix%",
+            "%config.pathFormat.native%"
+          ],
+          "default": "posix",
+          "description": "%config.pathFormat.description%"
+        }
+      }
+    }
+  }
+}

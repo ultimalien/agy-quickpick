@@ -1,0 +1,134 @@
+$ErrorActionPreference = 'Stop'
+
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$root = $PSScriptRoot
+$pkgPath = Join-Path $root 'package.json'
+$pkg = Get-Content -Path $pkgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+
+$extId = $pkg.name
+$version = $pkg.version
+$publisher = $pkg.publisher
+$displayName = $pkg.displayName
+$description = $pkg.description
+
+$vsixPath = Join-Path $root "$extId-$version.vsix"
+if (Test-Path $vsixPath) {
+    Remove-Item $vsixPath -Force
+}
+
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+$hasLicense = Test-Path (Join-Path $root 'LICENSE')
+$licenseContentType = if ($hasLicense) { "`n  <Override PartName=`"/extension/LICENSE`" ContentType=`"text/plain`" />" } else { '' }
+
+$contentTypesXml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension=".json" ContentType="application/json" />
+  <Default Extension=".js" ContentType="application/javascript" />
+  <Default Extension=".md" ContentType="text/markdown" />
+  <Default Extension=".png" ContentType="image/png" />
+  <Default Extension=".vsixmanifest" ContentType="text/xml" />$licenseContentType
+</Types>
+"@
+
+$escapedDisplayName = [System.Security.SecurityElement]::Escape($displayName)
+$escapedDescription = [System.Security.SecurityElement]::Escape($description)
+$tags = if ($pkg.keywords) { [System.Security.SecurityElement]::Escape(($pkg.keywords -join ',')) } else { '' }
+$licenseElement = if ($hasLicense) { "`n    <License>extension/LICENSE</License>" } else { '' }
+$licenseAsset = if ($hasLicense) { "`n    <Asset Type=`"Microsoft.VisualStudio.Services.Content.License`" Path=`"extension/LICENSE`" Addressable=`"true`" />" } else { '' }
+
+$vsixManifestXml = @"
+<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
+  <Metadata>
+    <Identity Language="en-US" Id="$extId" Version="$version" Publisher="$publisher" />
+    <DisplayName>$escapedDisplayName</DisplayName>
+    <Description xml:space="preserve">$escapedDescription</Description>
+    <Tags>$tags</Tags>
+    <Categories>Other</Categories>
+    <GalleryFlags>Public</GalleryFlags>
+    <Icon>extension/icon.png</Icon>$licenseElement
+    <Properties>
+      <Property Id="Microsoft.VisualStudio.Code.Engine" Value="$($pkg.engines.vscode)" />
+    </Properties>
+  </Metadata>
+  <Installation>
+    <InstallationTarget Id="Microsoft.VisualStudio.Code" />
+  </Installation>
+  <Dependencies />
+  <Assets>
+    <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true" />
+    <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true" />$licenseAsset
+    <Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/icon.png" Addressable="true" />
+  </Assets>
+</PackageManifest>
+"@
+
+function Add-TextEntry {
+    param(
+        [System.IO.Compression.ZipArchive]$Archive,
+        [string]$EntryName,
+        [string]$Text
+    )
+    $entry = $Archive.CreateEntry($EntryName, [System.IO.Compression.CompressionLevel]::Optimal)
+    $stream = $entry.Open()
+    try {
+        $writer = New-Object System.IO.StreamWriter($stream, $utf8NoBom)
+        try {
+            $writer.Write($Text)
+        } finally {
+            $writer.Dispose()
+        }
+    } finally {
+        $stream.Dispose()
+    }
+}
+
+$zip = [System.IO.Compression.ZipFile]::Open($vsixPath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    Add-TextEntry -Archive $zip -EntryName '[Content_Types].xml' -Text $contentTypesXml
+    Add-TextEntry -Archive $zip -EntryName 'extension.vsixmanifest' -Text $vsixManifestXml
+
+    $files = @(
+        @{ Source = (Join-Path $root 'package.json'); Target = 'extension/package.json' },
+        @{ Source = (Join-Path $root 'extension.js'); Target = 'extension/extension.js' },
+        @{ Source = (Join-Path $root 'README.md'); Target = 'extension/README.md' }
+    )
+
+    $iconPath = Join-Path $root 'icon.png'
+    if (Test-Path $iconPath) {
+        $files += @{ Source = $iconPath; Target = 'extension/icon.png' }
+    }
+
+    $licensePath = Join-Path $root 'LICENSE'
+    if (Test-Path $licensePath) {
+        $files += @{ Source = $licensePath; Target = 'extension/LICENSE' }
+    }
+
+    foreach ($nlsFile in Get-ChildItem -Path $root -Filter 'package.nls*.json' -File) {
+        $files += @{ Source = $nlsFile.FullName; Target = "extension/$($nlsFile.Name)" }
+    }
+
+    $l10nDir = Join-Path $root 'l10n'
+    if (Test-Path $l10nDir) {
+        foreach ($l10nFile in Get-ChildItem -Path $l10nDir -Filter '*.json' -File) {
+            $files += @{ Source = $l10nFile.FullName; Target = "extension/l10n/$($l10nFile.Name)" }
+        }
+    }
+
+    foreach ($file in $files) {
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $zip,
+            $file.Source,
+            $file.Target,
+            [System.IO.Compression.CompressionLevel]::Optimal
+        ) | Out-Null
+    }
+} finally {
+    $zip.Dispose()
+}
+
+Write-Output "VSIX creado: $vsixPath"
