@@ -17,14 +17,15 @@
     "antigravity",
     "mcp",
     "skills",
-    "quickpick"
+    "context",
+    "agent"
   ],
   "icon": "icon.png",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
-    "Other"
+    "AI"
   ],
   "main": "./extension.js",
   "l10n": "./l10n",
