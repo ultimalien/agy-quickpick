@@ -23,6 +23,8 @@ const DIR_RESTRICTION_FLAGS = new Set([
 
 /** @type {vscode.Memento | null} */
 let extensionWorkspaceState = null;
+/** @type {string} */
+let extensionGlobalStoragePath = '';
 
 /**
  * Localiza un mensaje usando vscode.l10n.t (con fallback seguro si l10n no está disponible).
@@ -63,7 +65,7 @@ function getExtensionSettings(overrides = {}) {
   const pathFormat = rawFormat === 'native' ? 'native' : 'posix';
 
   return {
-    catalogDir: readString('catalogDir', DEFAULT_CATALOG_DIR) || DEFAULT_CATALOG_DIR,
+    catalogDir: readString('catalogDir', ''),
     mcpCatalogPath: readString('mcpCatalogPath', ''),
     skillsCatalogDir: readString('skillsCatalogDir', ''),
     globalConfigDir: readString('globalConfigDir', DEFAULT_GLOBAL_CONFIG_DIR) || DEFAULT_GLOBAL_CONFIG_DIR,
@@ -262,12 +264,18 @@ async function setWorkspaceProfile(workspaceState, folderOrPath, partialProfile)
 
 /**
  * Devuelve las rutas globales de catálogos y configuración activa según la configuración parametrizada.
- * @param {Partial<{ catalogDir: string, mcpCatalogPath: string, skillsCatalogDir: string, globalConfigDir: string, projectConfigDir: string, pathFormat: 'posix' | 'native' }>} [overrides]
+ * Si catalogDir está vacío, usa context.globalStorageUri (con fallback a ~/agy-quickpick).
+ * @param {Partial<{ catalogDir: string, mcpCatalogPath: string, skillsCatalogDir: string, globalConfigDir: string, projectConfigDir: string, pathFormat: 'posix' | 'native', globalStoragePath: string }>} [overrides]
  * @returns {{ catalogDir: string, catalogPath: string, globalConfigDir: string, globalConfigPath: string, skillsCatalogDir: string, globalSkillsDir: string, globalSkillsConfigPath: string, projectConfigDir: string, pathFormat: 'posix' | 'native' }}
  */
 function getGlobalPaths(overrides) {
   const settings = getExtensionSettings(overrides);
-  const catalogDir = resolveFsPath(settings.catalogDir);
+  const rawStoragePath =
+    overrides && typeof overrides.globalStoragePath === 'string' && overrides.globalStoragePath.trim()
+      ? overrides.globalStoragePath.trim()
+      : extensionGlobalStoragePath;
+  const effectiveCatalogDir = settings.catalogDir || rawStoragePath || DEFAULT_CATALOG_DIR;
+  const catalogDir = resolveFsPath(effectiveCatalogDir);
   const globalConfigDir = resolveFsPath(settings.globalConfigDir);
   const catalogPath = settings.mcpCatalogPath
     ? resolveFsPath(settings.mcpCatalogPath, catalogDir)
@@ -1641,6 +1649,18 @@ async function manageGlobalSkills() {
 }
 
 /**
+ * Comando: abre la carpeta del catálogo en el explorador de archivos del sistema
+ * (inicializándola primero si aún no existe).
+ */
+async function openCatalogFolder() {
+  const { catalogDir, catalogPath, globalConfigPath, skillsCatalogDir } = getGlobalPaths();
+  if (!(await pathExists(catalogDir))) {
+    await initializeCatalogPaths({ catalogPath, globalConfigPath, skillsCatalogDir });
+  }
+  await vscode.env.openExternal(vscode.Uri.file(catalogDir));
+}
+
+/**
  * Ejecuta la inicialización segura del catálogo y muestra acciones de onboarding si se creó algo nuevo.
  * @param {{ interactive?: boolean }} [options]
  */
@@ -1655,12 +1675,15 @@ async function runInitializeCatalog(options = {}) {
 
   const selectActionLabel = t('Select MCPs and Skills');
   const moveSkillsActionLabel = t('Move Skills to Catalog');
+  const openCatalogActionLabel = t('Open Catalog Folder');
 
   const handleAction = async (choice) => {
     if (choice === selectActionLabel) {
       await selectContext();
     } else if (choice === moveSkillsActionLabel) {
       await manageGlobalSkills();
+    } else if (choice === openCatalogActionLabel) {
+      await openCatalogFolder();
     }
   };
 
@@ -1689,7 +1712,8 @@ async function runInitializeCatalog(options = {}) {
           formatConfigPath(skillsCatalogDir, pathFormat)
         ),
         selectActionLabel,
-        moveSkillsActionLabel
+        moveSkillsActionLabel,
+        openCatalogActionLabel
       );
       await handleAction(choice);
     }
@@ -1758,12 +1782,18 @@ async function runInitializeCatalog(options = {}) {
     const choice = await vscode.window.showInformationMessage(
       message,
       selectActionLabel,
-      moveSkillsActionLabel
+      moveSkillsActionLabel,
+      openCatalogActionLabel
     );
     await handleAction(choice);
   } else {
     vscode.window
-      .showInformationMessage(message, selectActionLabel, moveSkillsActionLabel)
+      .showInformationMessage(
+        message,
+        selectActionLabel,
+        moveSkillsActionLabel,
+        openCatalogActionLabel
+      )
       .then(handleAction, (err) => {
         console.error('Agy QuickPick onboarding action error:', err);
       });
@@ -1778,6 +1808,10 @@ async function runInitializeCatalog(options = {}) {
  */
 function activate(context) {
   extensionWorkspaceState = context.workspaceState;
+  extensionGlobalStoragePath =
+    context.globalStorageUri && context.globalStorageUri.fsPath
+      ? context.globalStorageUri.fsPath
+      : '';
 
   const selectContextDisposable = vscode.commands.registerCommand(
     'agy-quickpick.selectContext',
@@ -1800,6 +1834,10 @@ function activate(context) {
   );
   const initDisposable = vscode.commands.registerCommand('agy-quickpick.initializeCatalog', () =>
     runInitializeCatalog({ interactive: true })
+  );
+  const openCatalogDisposable = vscode.commands.registerCommand(
+    'agy-quickpick.openCatalogFolder',
+    openCatalogFolder
   );
 
   const foldersDisposable = vscode.workspace.onDidChangeWorkspaceFolders(() => {
@@ -1831,6 +1869,7 @@ function activate(context) {
     manageGlobalSkillsDisposable,
     syncDisposable,
     initDisposable,
+    openCatalogDisposable,
     foldersDisposable,
     focusDisposable,
     configDisposable
@@ -1847,6 +1886,7 @@ function activate(context) {
 
 function deactivate() {
   extensionWorkspaceState = null;
+  extensionGlobalStoragePath = '';
 }
 
 module.exports = {
@@ -1863,6 +1903,7 @@ module.exports = {
   resolveFsPath,
   formatConfigPath,
   initializeCatalogPaths,
+  openCatalogFolder,
   applyWorkspacePath,
   writeJsonIfChanged,
   syncWorkspaceMcpsToGlobal,

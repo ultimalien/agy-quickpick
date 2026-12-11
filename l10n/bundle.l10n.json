@@ -46,6 +46,7 @@
   "Skills moved: {0}.": "Skills moved: {0}.",
   "Select MCPs and Skills": "Select MCPs and Skills",
   "Move Skills to Catalog": "Move Skills to Catalog",
+  "Open Catalog Folder": "Open Catalog Folder",
   "Catalog was already initialized ({0} · {1}).": "Catalog was already initialized ({0} · {1}).",
   "imported {0} MCPs into the catalog ({1})": "imported {0} MCPs into the catalog ({1})",
   "imported {0} new MCPs into the catalog ({1})": "imported {0} new MCPs into the catalog ({1})",

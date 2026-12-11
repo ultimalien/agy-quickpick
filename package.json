@@ -56,6 +56,10 @@
       {
         "command": "agy-quickpick.initializeCatalog",
         "title": "%command.initializeCatalog%"
+      },
+      {
+        "command": "agy-quickpick.openCatalogFolder",
+        "title": "%command.openCatalogFolder%"
       }
     ],
     "keybindings": [
@@ -70,7 +74,7 @@
       "properties": {
         "agy-quickpick.catalogDir": {
           "type": "string",
-          "default": "~/agy-quickpick",
+          "default": "",
           "description": "%config.catalogDir.description%"
         },
         "agy-quickpick.mcpCatalogPath": {
