@@ -21,6 +21,7 @@ if (Test-Path $vsixPath) {
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 $hasLicense = Test-Path (Join-Path $root 'LICENSE')
+$hasChangelog = Test-Path (Join-Path $root 'CHANGELOG.md')
 $licenseContentType = if ($hasLicense) { "`n  <Override PartName=`"/extension/LICENSE`" ContentType=`"text/plain`" />" } else { '' }
 
 $contentTypesXml = @"
@@ -39,6 +40,7 @@ $escapedDescription = [System.Security.SecurityElement]::Escape($description)
 $tags = if ($pkg.keywords) { [System.Security.SecurityElement]::Escape(($pkg.keywords -join ',')) } else { '' }
 $licenseElement = if ($hasLicense) { "`n    <License>extension/LICENSE</License>" } else { '' }
 $licenseAsset = if ($hasLicense) { "`n    <Asset Type=`"Microsoft.VisualStudio.Services.Content.License`" Path=`"extension/LICENSE`" Addressable=`"true`" />" } else { '' }
+$changelogAsset = if ($hasChangelog) { "`n    <Asset Type=`"Microsoft.VisualStudio.Services.Content.Changelog`" Path=`"extension/CHANGELOG.md`" Addressable=`"true`" />" } else { '' }
 
 $vsixManifestXml = @"
 <?xml version="1.0" encoding="utf-8"?>
@@ -61,7 +63,7 @@ $vsixManifestXml = @"
   <Dependencies />
   <Assets>
     <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true" />
-    <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true" />$licenseAsset
+    <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true" />$changelogAsset$licenseAsset
     <Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/icon.png" Addressable="true" />
   </Assets>
 </PackageManifest>
@@ -106,6 +108,11 @@ try {
     $licensePath = Join-Path $root 'LICENSE'
     if (Test-Path $licensePath) {
         $files += @{ Source = $licensePath; Target = 'extension/LICENSE' }
+    }
+
+    $changelogPath = Join-Path $root 'CHANGELOG.md'
+    if (Test-Path $changelogPath) {
+        $files += @{ Source = $changelogPath; Target = 'extension/CHANGELOG.md' }
     }
 
     foreach ($nlsFile in Get-ChildItem -Path $root -Filter 'package.nls*.json' -File) {
