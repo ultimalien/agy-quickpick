@@ -5,19 +5,16 @@
 
 ### ⚠ BREAKING CHANGES
 
-* default catalog to extension globalStorageUri and add Open Catalog Folder command
-* store per-workspace profiles in workspaceState instead of .agents files
+* **Per-workspace profiles moved to IDE `workspaceState`**: Agy QuickPick no longer creates or reads `.agents/mcp_config.json` or `.agents/skills.json` inside your repositories. Only MCP and Skill IDs are stored internally in the IDE—preventing secrets/tokens and local paths from leaking into Git.
+  * *Migration*: press `Ctrl+Alt+M` once per project to re-select your active MCPs and Skills. You can safely delete old `.agents/mcp_config.json` (and `.agents/skills.json` if created only by v1.x) from your repos.
+* **Default catalog moved to IDE `globalStorageUri`**: the master catalog (`mcp_config.json` and `skills/`) now lives in the extension's IDE global storage by default instead of `~/agy-quickpick`, keeping your home folder clean. Use the new **`Agy QuickPick: Open Catalog Folder`** command to access it anytime.
+  * *Migration*: if you already had a catalog in `~/agy-quickpick`, either set `agy-quickpick.catalogDir` to `~/agy-quickpick` in your IDE settings, or run **`Agy QuickPick: Open Catalog Folder`** and move your `mcp_config.json` and `skills/` there.
 
 ### Features
 
 * add command to move skills between local workspace and catalog ([6f090e1](https://github.com/ultimalien/agy-quickpick/commit/6f090e1a8c7cbc53e097a696264ed54cdf010ef3))
 * default catalog to extension globalStorageUri and add Open Catalog Folder command ([c1a9bd0](https://github.com/ultimalien/agy-quickpick/commit/c1a9bd020c95eef0334b08d84b6672bf172ed479))
 * store per-workspace profiles in workspaceState instead of .agents files ([0b79014](https://github.com/ultimalien/agy-quickpick/commit/0b790148fef230bfb5cde869eaf1a408b259a5c7))
-
-
-### Code Refactoring
-
-* parameterize global skills placeholder and build-vsix manifest fields ([68db935](https://github.com/ultimalien/agy-quickpick/commit/68db93597d6ed18a968c163e0172459d34b10e36))
 
 ## [1.7.1](https://github.com/ultimalien/agy-quickpick/compare/v1.7.0...v1.7.1) (2026-12-11)
 
