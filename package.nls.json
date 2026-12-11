@@ -10,7 +10,7 @@
   "config.mcpCatalogPath.description": "Optional path to the master MCP catalog file. When empty, defaults to <catalogDir>/mcp_config.json.",
   "config.skillsCatalogDir.description": "Optional path to the skills catalog folder. When empty, defaults to <catalogDir>/skills.",
   "config.globalConfigDir.description": "Antigravity global configuration directory (mcp_config.json, skills.json, and skills/). Supports ~ and ${userHome}.",
-  "config.projectConfigDir.description": "Folder inside each project where mcp_config.json and skills.json are stored.",
+  "config.projectConfigDir.description": "Antigravity workspace configuration directory (default: .agents).",
   "config.pathFormat.description": "Standard path format written to mcp_config.json and skills.json.",
   "config.pathFormat.posix": "Forward slashes (/) and uppercase drive letter on Windows (e.g. C:/Users/...). Recommended for JSON.",
   "config.pathFormat.native": "OS-native separators and uppercase drive letter on Windows (e.g. C:\\Users\\...)."

@@ -10,7 +10,7 @@
   "config.mcpCatalogPath.description": "Ruta opcional al archivo catálogo maestro de MCPs. Si está vacío, usa <catalogDir>/mcp_config.json.",
   "config.skillsCatalogDir.description": "Ruta opcional a la carpeta catálogo de skills. Si está vacío, usa <catalogDir>/skills.",
   "config.globalConfigDir.description": "Directorio de configuración global de Antigravity (mcp_config.json, skills.json y carpeta skills/). Soporta ~ y ${userHome}.",
-  "config.projectConfigDir.description": "Carpeta dentro de cada proyecto donde se guardan mcp_config.json y skills.json.",
+  "config.projectConfigDir.description": "Directorio de configuración de Antigravity dentro de cada proyecto (por defecto: .agents).",
   "config.pathFormat.description": "Formato estándar de rutas escrito en mcp_config.json y skills.json.",
   "config.pathFormat.posix": "Barras diagonales (/) y letra de unidad en mayúscula en Windows (ej. C:/Users/...). Recomendado para JSON.",
   "config.pathFormat.native": "Separadores nativos del sistema operativo y letra de unidad en mayúscula en Windows (ej. C:\\Users\\...)."

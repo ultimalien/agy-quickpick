@@ -6,6 +6,7 @@ const path = require('path');
 const os = require('os');
 
 const CONFIG_SECTION = 'agy-quickpick';
+const WORKSPACE_PROFILES_KEY = 'agy-quickpick.workspaceProfiles';
 const DEFAULT_CATALOG_DIR = '~/agy-quickpick';
 const DEFAULT_GLOBAL_CONFIG_DIR = '~/.gemini/config';
 const DEFAULT_PROJECT_CONFIG_DIR = '.agents';
@@ -19,6 +20,9 @@ const DIR_RESTRICTION_FLAGS = new Set([
   '--root-dir',
   '--workspace-dir'
 ]);
+
+/** @type {vscode.Memento | null} */
+let extensionWorkspaceState = null;
 
 /**
  * Localiza un mensaje usando vscode.l10n.t (con fallback seguro si l10n no está disponible).
@@ -161,20 +165,99 @@ function getOpenWorkspacePaths(fallbackFolder) {
 }
 
 /**
- * Devuelve las rutas estándar de configuración dentro de un proyecto/workspace.
+ * Normaliza la clave de almacenamiento de un workspace para usarla en context.workspaceState.
  * @param {vscode.WorkspaceFolder | string} folderOrPath
- * @param {string} [projectConfigDir]
- * @returns {{ workspacePath: string, projectConfigDir: string, mcpConfigPath: string, skillsConfigPath: string }}
+ * @returns {string}
  */
-function getProjectPaths(folderOrPath, projectConfigDir = DEFAULT_PROJECT_CONFIG_DIR) {
-  const workspacePath = getWorkspacePath(folderOrPath);
-  const resolvedConfigDir = resolveFsPath(projectConfigDir || DEFAULT_PROJECT_CONFIG_DIR, workspacePath);
+function normalizeWorkspaceKey(folderOrPath) {
+  const formatted = formatConfigPath(getWorkspacePath(folderOrPath), 'posix');
+  return process.platform === 'win32' ? formatted.toLowerCase() : formatted;
+}
+
+/**
+ * Normaliza una lista de IDs (strings no vacíos, únicos y ordenados).
+ * @param {any} value
+ * @returns {string[]}
+ */
+function sanitizeIdList(value) {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const unique = new Set();
+  for (const item of value) {
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (trimmed) {
+        unique.add(trimmed);
+      }
+    }
+  }
+  return Array.from(unique).sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Obtiene el perfil guardado (IDs de MCPs y Skills) para un workspace desde workspaceState.
+ * @param {vscode.Memento | null | undefined} workspaceState
+ * @param {vscode.WorkspaceFolder | string} folderOrPath
+ * @returns {{ mcps: string[], skills: string[] }}
+ */
+function getWorkspaceProfile(workspaceState, folderOrPath) {
+  const state = workspaceState || extensionWorkspaceState;
+  if (!state || typeof state.get !== 'function') {
+    return { mcps: [], skills: [] };
+  }
+  const profiles = state.get(WORKSPACE_PROFILES_KEY);
+  if (!isPlainObject(profiles)) {
+    return { mcps: [], skills: [] };
+  }
+  const key = normalizeWorkspaceKey(folderOrPath);
+  const entry = profiles[key];
+  if (!isPlainObject(entry)) {
+    return { mcps: [], skills: [] };
+  }
   return {
-    workspacePath,
-    projectConfigDir: resolvedConfigDir,
-    mcpConfigPath: path.join(resolvedConfigDir, 'mcp_config.json'),
-    skillsConfigPath: path.join(resolvedConfigDir, 'skills.json')
+    mcps: sanitizeIdList(entry.mcps),
+    skills: sanitizeIdList(entry.skills)
   };
+}
+
+/**
+ * Actualiza el perfil guardado (IDs de MCPs y/o Skills) para un workspace en workspaceState.
+ * @param {vscode.Memento | null | undefined} workspaceState
+ * @param {vscode.WorkspaceFolder | string} folderOrPath
+ * @param {{ mcps?: string[], skills?: string[] }} partialProfile
+ * @returns {Promise<{ changed: boolean, profile: { mcps: string[], skills: string[] } }>}
+ */
+async function setWorkspaceProfile(workspaceState, folderOrPath, partialProfile) {
+  const state = workspaceState || extensionWorkspaceState;
+  const current = getWorkspaceProfile(state, folderOrPath);
+  const nextProfile = {
+    mcps: partialProfile.mcps !== undefined ? sanitizeIdList(partialProfile.mcps) : current.mcps,
+    skills:
+      partialProfile.skills !== undefined ? sanitizeIdList(partialProfile.skills) : current.skills
+  };
+
+  const changed =
+    JSON.stringify(current.mcps) !== JSON.stringify(nextProfile.mcps) ||
+    JSON.stringify(current.skills) !== JSON.stringify(nextProfile.skills);
+
+  if (!state || typeof state.update !== 'function') {
+    return { changed, profile: nextProfile };
+  }
+
+  const rawProfiles = state.get(WORKSPACE_PROFILES_KEY);
+  /** @type {Record<string, { mcps: string[], skills: string[] }>} */
+  const nextProfiles = isPlainObject(rawProfiles) ? { ...rawProfiles } : {};
+  const key = normalizeWorkspaceKey(folderOrPath);
+
+  if (nextProfile.mcps.length === 0 && nextProfile.skills.length === 0) {
+    delete nextProfiles[key];
+  } else {
+    nextProfiles[key] = nextProfile;
+  }
+
+  await state.update(WORKSPACE_PROFILES_KEY, nextProfiles);
+  return { changed, profile: nextProfile };
 }
 
 /**
@@ -375,44 +458,62 @@ function applyWorkspacePath(value, workspacePath, pathFormat = DEFAULT_PATH_FORM
 }
 
 /**
- * Sincroniza los .agents/mcp_config.json de los workspaces abiertos hacia el mcp_config.json global.
+ * Sincroniza los MCPs seleccionados en workspaceState para los workspaces abiertos hacia el mcp_config.json global,
+ * resolviendo cada ID desde el catálogo maestro y expandiendo las rutas del workspace al vuelo.
  * @param {string[]} workspacePaths
+ * @param {string} catalogPath
  * @param {string} globalConfigPath
- * @param {{ projectConfigDir?: string, pathFormat?: 'posix' | 'native' }} [options]
+ * @param {{ pathFormat?: 'posix' | 'native', workspaceState?: vscode.Memento | null, catalogServers?: Record<string, any> }} [options]
  * @returns {Promise<{ synced: boolean, written?: boolean, serverNames: string[], reason?: string, error?: Error, invalidPath?: string }>}
  */
-async function syncWorkspaceMcpsToGlobal(workspacePaths, globalConfigPath, options = {}) {
+async function syncWorkspaceMcpsToGlobal(workspacePaths, catalogPath, globalConfigPath, options = {}) {
   if (!Array.isArray(workspacePaths) || workspacePaths.length === 0) {
     return { synced: false, serverNames: [], reason: 'no-workspace' };
   }
 
-  const projectConfigDir = options.projectConfigDir || DEFAULT_PROJECT_CONFIG_DIR;
   const pathFormat = options.pathFormat || DEFAULT_PATH_FORMAT;
+  const workspaceState = options.workspaceState || extensionWorkspaceState;
+
+  /** @type {Record<string, any>} */
+  let catalogServers;
+  if (isPlainObject(options.catalogServers)) {
+    catalogServers = options.catalogServers;
+  } else {
+    const catalogRes = await readJsonFile(catalogPath);
+    if (catalogRes.error) {
+      return {
+        synced: false,
+        serverNames: [],
+        error: catalogRes.error,
+        invalidPath: catalogPath
+      };
+    }
+    if (!catalogRes.exists) {
+      return { synced: false, serverNames: [], reason: 'missing-catalog' };
+    }
+    if (!catalogRes.data || !isPlainObject(catalogRes.data.mcpServers)) {
+      return {
+        synced: false,
+        serverNames: [],
+        error: new Error('Invalid mcpServers object'),
+        invalidPath: catalogPath
+      };
+    }
+    catalogServers = catalogRes.data.mcpServers;
+  }
 
   /** @type {Record<string, any>} */
   const mergedServers = {};
 
   for (const rawWorkspacePath of workspacePaths) {
-    const { workspacePath, mcpConfigPath: projectConfigPath } = getProjectPaths(
-      rawWorkspacePath,
-      projectConfigDir
-    );
-    const projectRes = await readJsonFile(projectConfigPath);
+    const workspacePath = getWorkspacePath(rawWorkspacePath);
+    const { mcps } = getWorkspaceProfile(workspaceState, workspacePath);
 
-    if (projectRes.error) {
-      return {
-        synced: false,
-        serverNames: [],
-        error: projectRes.error,
-        invalidPath: projectConfigPath
-      };
-    }
-
-    if (!projectRes.exists || !projectRes.data || !isPlainObject(projectRes.data.mcpServers)) {
-      continue;
-    }
-
-    for (const [name, rawCfg] of Object.entries(projectRes.data.mcpServers)) {
+    for (const name of mcps) {
+      if (!Object.prototype.hasOwnProperty.call(catalogServers, name)) {
+        continue;
+      }
+      const rawCfg = catalogServers[name];
       if (isPlainObject(rawCfg)) {
         if (rawCfg.disabled === true) {
           continue;
@@ -708,11 +809,11 @@ function buildNextSkillsConfig(
 }
 
 /**
- * Sincroniza los .agents/skills.json de los workspaces abiertos hacia ~/.gemini/config/skills.json.
+ * Sincroniza las skills seleccionadas en workspaceState para los workspaces abiertos hacia ~/.gemini/config/skills.json.
  * @param {string[]} workspacePaths
  * @param {string} globalSkillsConfigPath
  * @param {string} skillsCatalogDir
- * @param {{ projectConfigDir?: string, pathFormat?: 'posix' | 'native' }} [options]
+ * @param {{ pathFormat?: 'posix' | 'native', workspaceState?: vscode.Memento | null }} [options]
  * @returns {Promise<{ synced: boolean, written?: boolean, skillNames: string[], reason?: string, error?: Error, invalidPath?: string }>}
  */
 async function syncWorkspaceSkillsToGlobal(
@@ -725,62 +826,23 @@ async function syncWorkspaceSkillsToGlobal(
     return { synced: false, skillNames: [], reason: 'no-workspace' };
   }
 
-  const projectConfigDir = options.projectConfigDir || DEFAULT_PROJECT_CONFIG_DIR;
   const pathFormat = options.pathFormat || DEFAULT_PATH_FORMAT;
+  const workspaceState = options.workspaceState || extensionWorkspaceState;
 
   const [catalogRes, globalRes] = await Promise.all([
     listSkillsInDir(skillsCatalogDir),
     readJsonFile(globalSkillsConfigPath)
   ]);
 
-  const availableDirNames = catalogRes.skills.map((skill) => skill.dirName);
+  const availableSet = new Set(catalogRes.skills.map((skill) => skill.dirName));
   /** @type {Set<string>} */
   const mergedSkills = new Set();
 
   for (const rawWorkspacePath of workspacePaths) {
-    const { skillsConfigPath: projectSkillsPath } = getProjectPaths(
-      rawWorkspacePath,
-      projectConfigDir
-    );
-    const projectRes = await readJsonFile(projectSkillsPath);
-
-    if (projectRes.error) {
-      return {
-        synced: false,
-        skillNames: [],
-        error: projectRes.error,
-        invalidPath: projectSkillsPath
-      };
-    }
-
-    if (!projectRes.exists || !projectRes.data) {
-      continue;
-    }
-
-    if (catalogRes.exists) {
-      const activeInWorkspace = getActiveCatalogSkills(
-        projectRes.data,
-        skillsCatalogDir,
-        availableDirNames
-      );
-      for (const dirName of activeInWorkspace) {
+    const { skills } = getWorkspaceProfile(workspaceState, rawWorkspacePath);
+    for (const dirName of skills) {
+      if (!catalogRes.exists || availableSet.has(dirName)) {
         mergedSkills.add(dirName);
-      }
-    } else if (isPlainObject(projectRes.data) && Array.isArray(projectRes.data.entries)) {
-      for (const entry of projectRes.data.entries) {
-        if (!isPlainObject(entry) || !isSkillsCatalogPath(entry.path, skillsCatalogDir)) {
-          continue;
-        }
-        const excludes = Array.isArray(entry.exclude) ? entry.exclude : [];
-        const isExcluded = (dirName) =>
-          excludes.some((pattern) => matchesSkillPattern(dirName, pattern));
-        if (Array.isArray(entry.include_only)) {
-          for (const item of entry.include_only) {
-            if (typeof item === 'string' && item.trim() && !isExcluded(item)) {
-              mergedSkills.add(item);
-            }
-          }
-        }
       }
     }
   }
@@ -952,8 +1014,7 @@ async function initializeCatalogPaths({ catalogPath, globalConfigPath, skillsCat
 }
 
 /**
- * Sincroniza los archivos del workspace actual (.agents/mcp_config.json y .agents/skills.json)
- * hacia la configuración global en ~/.gemini/config/.
+ * Sincroniza el perfil guardado en workspaceState para los workspaces abiertos hacia ~/.gemini/config/.
  * @param {{ notify?: boolean, skipMcpSync?: boolean }} [options]
  * @returns {Promise<{ mcpResult: Awaited<ReturnType<typeof syncWorkspaceMcpsToGlobal>>, skillsResult: Awaited<ReturnType<typeof syncWorkspaceSkillsToGlobal>> } | undefined>}
  */
@@ -968,17 +1029,17 @@ async function syncCurrentWorkspace(options = {}) {
   }
 
   const {
+    catalogPath,
     globalConfigPath,
     globalSkillsConfigPath,
     skillsCatalogDir,
-    projectConfigDir,
     pathFormat
   } = getGlobalPaths();
-  const syncOptions = { projectConfigDir, pathFormat };
+  const syncOptions = { pathFormat, workspaceState: extensionWorkspaceState };
   const [mcpResult, skillsResult] = await Promise.all([
     skipMcpSync
       ? Promise.resolve({ synced: false, serverNames: [], reason: 'initial-import-preserved' })
-      : syncWorkspaceMcpsToGlobal(workspacePaths, globalConfigPath, syncOptions),
+      : syncWorkspaceMcpsToGlobal(workspacePaths, catalogPath, globalConfigPath, syncOptions),
     syncWorkspaceSkillsToGlobal(workspacePaths, globalSkillsConfigPath, skillsCatalogDir, syncOptions)
   ]);
 
@@ -1019,17 +1080,13 @@ async function syncCurrentWorkspace(options = {}) {
 }
 
 /**
- * Carga el estado de MCPs del catálogo maestro y del workspace actual.
+ * Carga el estado de MCPs del catálogo maestro y del perfil en workspaceState.
  * @param {vscode.WorkspaceFolder} folder
  * @param {string} catalogPath
- * @param {string} [projectConfigDir]
+ * @param {vscode.Memento | null} [workspaceState]
  */
-async function loadMcpState(folder, catalogPath, projectConfigDir = DEFAULT_PROJECT_CONFIG_DIR) {
-  const { mcpConfigPath: projectConfigPath } = getProjectPaths(folder, projectConfigDir);
-  const [catalogRes, projectRes] = await Promise.all([
-    readJsonFile(catalogPath),
-    readJsonFile(projectConfigPath)
-  ]);
+async function loadMcpState(folder, catalogPath, workspaceState = extensionWorkspaceState) {
+  const catalogRes = await readJsonFile(catalogPath);
 
   if (!catalogRes.exists) {
     return { ok: false, reason: 'missing-catalog', catalogPath };
@@ -1041,19 +1098,15 @@ async function loadMcpState(folder, catalogPath, projectConfigDir = DEFAULT_PROJ
 
   const catalogServers = catalogRes.data.mcpServers;
   const serverNames = Object.keys(catalogServers).sort((a, b) => a.localeCompare(b));
-  const currentServers =
-    projectRes.data && isPlainObject(projectRes.data.mcpServers)
-      ? projectRes.data.mcpServers
-      : {};
+  const { mcps } = getWorkspaceProfile(workspaceState, folder);
+  const activeSet = new Set(mcps);
 
   const items = serverNames.map((name) => {
     const cfg = catalogServers[name];
-    const current = currentServers[name];
-    const isActive = Boolean(current && current.disabled !== true);
     return {
       label: name,
       description: formatServerDescription(cfg),
-      picked: isActive,
+      picked: activeSet.has(name),
       agyType: 'mcp',
       agyId: name
     };
@@ -1061,73 +1114,59 @@ async function loadMcpState(folder, catalogPath, projectConfigDir = DEFAULT_PROJ
 
   return {
     ok: true,
-    projectConfigPath,
-    projectInvalidJson: Boolean(projectRes.error),
     catalogServers,
     items
   };
 }
 
 /**
- * Guarda la selección de MCPs en .agents/mcp_config.json y la sincroniza al global.
+ * Guarda los IDs de MCPs en workspaceState y los sincroniza al global resolviéndolos desde el catálogo.
  * @param {vscode.WorkspaceFolder} folder
  * @param {string[]} selectedNames
  * @param {Record<string, any>} catalogServers
+ * @param {string} catalogPath
  * @param {string} globalConfigPath
- * @param {{ projectConfigDir?: string, pathFormat?: 'posix' | 'native' }} [options]
+ * @param {{ pathFormat?: 'posix' | 'native', workspaceState?: vscode.Memento | null }} [options]
  */
-async function saveMcpSelection(folder, selectedNames, catalogServers, globalConfigPath, options = {}) {
-  const projectConfigDir = options.projectConfigDir || DEFAULT_PROJECT_CONFIG_DIR;
+async function saveMcpSelection(
+  folder,
+  selectedNames,
+  catalogServers,
+  catalogPath,
+  globalConfigPath,
+  options = {}
+) {
   const pathFormat = options.pathFormat || DEFAULT_PATH_FORMAT;
-  const { workspacePath, mcpConfigPath: projectConfigPath } = getProjectPaths(
-    folder,
-    projectConfigDir
-  );
-  /** @type {Record<string, any>} */
-  const nextServers = {};
-  for (const name of selectedNames) {
-    const rawCfg = catalogServers[name];
-    if (isPlainObject(rawCfg)) {
-      const { disabled, ...cleanCfg } = rawCfg;
-      nextServers[name] = applyWorkspacePath(cleanCfg, workspacePath, pathFormat);
-    } else {
-      nextServers[name] = applyWorkspacePath(rawCfg, workspacePath, pathFormat);
-    }
-  }
-
-  const projectWritten = await writeJsonIfChanged(projectConfigPath, { mcpServers: nextServers });
-  const syncPaths = getOpenWorkspacePaths(folder);
-  const syncResult = await syncWorkspaceMcpsToGlobal(syncPaths, globalConfigPath, {
-    projectConfigDir,
-    pathFormat
+  const workspaceState = options.workspaceState || extensionWorkspaceState;
+  const { changed: profileChanged } = await setWorkspaceProfile(workspaceState, folder, {
+    mcps: selectedNames
   });
 
-  return { projectWritten, syncResult };
+  const syncPaths = getOpenWorkspacePaths(folder);
+  const syncResult = await syncWorkspaceMcpsToGlobal(syncPaths, catalogPath, globalConfigPath, {
+    pathFormat,
+    workspaceState,
+    catalogServers
+  });
+
+  return { profileChanged, syncResult };
 }
 
 /**
- * Carga el estado de skills desde el catálogo de skills y .agents/skills.json.
+ * Carga el estado de skills desde el catálogo de skills y el perfil en workspaceState.
  * @param {vscode.WorkspaceFolder} folder
  * @param {string} skillsCatalogDir
- * @param {string} [projectConfigDir]
+ * @param {vscode.Memento | null} [workspaceState]
  */
-async function loadSkillsState(
-  folder,
-  skillsCatalogDir,
-  projectConfigDir = DEFAULT_PROJECT_CONFIG_DIR
-) {
-  const { skillsConfigPath: projectSkillsPath } = getProjectPaths(folder, projectConfigDir);
-  const [catalogRes, projectRes] = await Promise.all([
-    listSkillsInDir(skillsCatalogDir),
-    readJsonFile(projectSkillsPath)
-  ]);
+async function loadSkillsState(folder, skillsCatalogDir, workspaceState = extensionWorkspaceState) {
+  const catalogRes = await listSkillsInDir(skillsCatalogDir);
 
   if (!catalogRes.exists) {
     return { ok: false, reason: 'missing-catalog', skillsCatalogDir };
   }
 
-  const availableDirNames = catalogRes.skills.map((skill) => skill.dirName);
-  const activeSet = getActiveCatalogSkills(projectRes.data, skillsCatalogDir, availableDirNames);
+  const { skills } = getWorkspaceProfile(workspaceState, folder);
+  const activeSet = new Set(skills);
 
   const items = catalogRes.skills.map((skill) => ({
     label: skill.name,
@@ -1140,66 +1179,54 @@ async function loadSkillsState(
 
   return {
     ok: true,
-    projectSkillsPath,
-    projectInvalidJson: Boolean(projectRes.error),
-    existingProjectData: projectRes.error ? null : projectRes.data,
     skills: catalogRes.skills,
     items
   };
 }
 
 /**
- * Guarda la selección de skills en <workspace>/.agents/skills.json y la sincroniza al global.
+ * Guarda los IDs de skills en workspaceState y los sincroniza al global (~/.gemini/config/skills.json).
  * @param {vscode.WorkspaceFolder} folder
  * @param {string[]} selectedDirNames
- * @param {any} existingProjectData
  * @param {string} skillsCatalogDir
  * @param {string} globalSkillsConfigPath
- * @param {{ projectConfigDir?: string, pathFormat?: 'posix' | 'native' }} [options]
+ * @param {{ pathFormat?: 'posix' | 'native', workspaceState?: vscode.Memento | null }} [options]
  */
 async function saveSkillsSelection(
   folder,
   selectedDirNames,
-  existingProjectData,
   skillsCatalogDir,
   globalSkillsConfigPath,
   options = {}
 ) {
-  const projectConfigDir = options.projectConfigDir || DEFAULT_PROJECT_CONFIG_DIR;
   const pathFormat = options.pathFormat || DEFAULT_PATH_FORMAT;
-  const { skillsConfigPath: projectSkillsPath } = getProjectPaths(folder, projectConfigDir);
-  const nextConfig = buildNextSkillsConfig(
-    existingProjectData,
-    selectedDirNames,
-    skillsCatalogDir,
-    pathFormat
-  );
-  const projectWritten = await writeJsonIfChanged(projectSkillsPath, nextConfig);
+  const workspaceState = options.workspaceState || extensionWorkspaceState;
+  const { changed: profileChanged } = await setWorkspaceProfile(workspaceState, folder, {
+    skills: selectedDirNames
+  });
 
   const syncPaths = getOpenWorkspacePaths(folder);
   const syncResult = await syncWorkspaceSkillsToGlobal(
     syncPaths,
     globalSkillsConfigPath,
     skillsCatalogDir,
-    { projectConfigDir, pathFormat }
+    { pathFormat, workspaceState }
   );
 
-  return { projectWritten, syncResult, selectedDirNames };
+  return { profileChanged, syncResult, selectedDirNames };
 }
 
 /**
- * Comando: edita .agents/mcp_config.json desde el catálogo maestro y lo sincroniza al global.
+ * Comando: selecciona MCPs desde el catálogo maestro, guarda sus IDs en workspaceState y los sincroniza al global.
  */
 async function selectMcps() {
-  const folder = await resolveWorkspaceFolder(
-    t('Choose the workspace to write .agents/mcp_config.json')
-  );
+  const folder = await resolveWorkspaceFolder(t('Choose the workspace to configure MCPs'));
   if (!folder) {
     return;
   }
 
-  const { catalogPath, globalConfigPath, projectConfigDir, pathFormat } = getGlobalPaths();
-  const mcpState = await loadMcpState(folder, catalogPath, projectConfigDir);
+  const { catalogPath, globalConfigPath, pathFormat } = getGlobalPaths();
+  const mcpState = await loadMcpState(folder, catalogPath);
 
   if (!mcpState.ok) {
     if (mcpState.reason === 'missing-catalog') {
@@ -1217,14 +1244,6 @@ async function selectMcps() {
     return;
   }
 
-  if (mcpState.projectInvalidJson) {
-    vscode.window.showWarningMessage(
-      t(
-        'The current .agents/mcp_config.json file contains invalid JSON and will be overwritten when saving.'
-      )
-    );
-  }
-
   const selected = await vscode.window.showQuickPick(mcpState.items, {
     canPickMany: true,
     title: t('Agy QuickPick: Select MCPs'),
@@ -1240,14 +1259,15 @@ async function selectMcps() {
     folder,
     selectedNames,
     mcpState.catalogServers,
+    catalogPath,
     globalConfigPath,
-    { projectConfigDir, pathFormat }
+    { pathFormat }
   );
 
   if (syncResult.error) {
     vscode.window.showWarningMessage(
       t(
-        '.agents/mcp_config.json saved, but global sync failed due to invalid JSON in {0}.',
+        'Workspace profile saved, but global sync failed due to invalid JSON in {0}.',
         syncResult.invalidPath
       )
     );
@@ -1261,12 +1281,12 @@ async function selectMcps() {
 
   if (selectedNames.length === 0) {
     vscode.window.showInformationMessage(
-      t('.agents/mcp_config.json saved; global mcp_config.json was already empty (no changes).')
+      t('Workspace profile saved; global mcp_config.json was already empty (no changes).')
     );
   } else {
     vscode.window.showInformationMessage(
       t(
-        '.agents/mcp_config.json saved; global mcp_config.json was already up to date ({0} active MCPs): {1}.',
+        'Workspace profile saved; global mcp_config.json was already up to date ({0} active MCPs): {1}.',
         selectedNames.length,
         selectedNames.join(', ')
       )
@@ -1275,18 +1295,16 @@ async function selectMcps() {
 }
 
 /**
- * Comando: edita .agents/skills.json seleccionando skills desde ~/agy-quickpick/skills.
+ * Comando: selecciona skills desde el catálogo, guarda sus IDs en workspaceState y las sincroniza al global.
  */
 async function selectSkills() {
-  const folder = await resolveWorkspaceFolder(
-    t('Choose the workspace to write .agents/skills.json')
-  );
+  const folder = await resolveWorkspaceFolder(t('Choose the workspace to configure Skills'));
   if (!folder) {
     return;
   }
 
-  const { skillsCatalogDir, globalSkillsConfigPath, projectConfigDir, pathFormat } = getGlobalPaths();
-  const skillsState = await loadSkillsState(folder, skillsCatalogDir, projectConfigDir);
+  const { skillsCatalogDir, globalSkillsConfigPath, pathFormat } = getGlobalPaths();
+  const skillsState = await loadSkillsState(folder, skillsCatalogDir);
 
   if (!skillsState.ok) {
     vscode.window.showErrorMessage(
@@ -1305,14 +1323,6 @@ async function selectSkills() {
     return;
   }
 
-  if (skillsState.projectInvalidJson) {
-    vscode.window.showWarningMessage(
-      t(
-        'The current .agents/skills.json file contains invalid JSON and will be overwritten when saving.'
-      )
-    );
-  }
-
   const selected = await vscode.window.showQuickPick(skillsState.items, {
     canPickMany: true,
     matchOnDescription: true,
@@ -1326,41 +1336,37 @@ async function selectSkills() {
   }
 
   const selectedDirNames = selected.map((item) => item.agyId);
-  const { projectWritten, syncResult } = await saveSkillsSelection(
+  const { syncResult } = await saveSkillsSelection(
     folder,
     selectedDirNames,
-    skillsState.existingProjectData,
     skillsCatalogDir,
     globalSkillsConfigPath,
-    { projectConfigDir, pathFormat }
+    { pathFormat }
   );
 
   if (syncResult.error) {
     vscode.window.showWarningMessage(
       t(
-        '.agents/skills.json saved, but global sync failed due to invalid JSON in {0}.',
+        'Workspace profile saved, but global sync failed due to invalid JSON in {0}.',
         syncResult.invalidPath
       )
     );
-    if (projectWritten) {
-      await reloadIdeWindow();
-    }
     return;
   }
 
-  if (projectWritten || syncResult.written) {
+  if (syncResult.written) {
     await reloadIdeWindow();
     return;
   }
 
   if (selectedDirNames.length === 0) {
     vscode.window.showInformationMessage(
-      t('.agents/skills.json and global skills.json already had no catalog skills (no changes).')
+      t('Workspace profile saved; global skills.json already had no catalog skills (no changes).')
     );
   } else {
     vscode.window.showInformationMessage(
       t(
-        '.agents/skills.json and global skills.json were already up to date ({0} active skills): {1}.',
+        'Workspace profile saved; global skills.json was already up to date ({0} active skills): {1}.',
         selectedDirNames.length,
         selectedDirNames.join(', ')
       )
@@ -1384,12 +1390,11 @@ async function selectContext() {
     globalConfigPath,
     skillsCatalogDir,
     globalSkillsConfigPath,
-    projectConfigDir,
     pathFormat
   } = getGlobalPaths();
   const [mcpState, skillsState] = await Promise.all([
-    loadMcpState(folder, catalogPath, projectConfigDir),
-    loadSkillsState(folder, skillsCatalogDir, projectConfigDir)
+    loadMcpState(folder, catalogPath),
+    loadSkillsState(folder, skillsCatalogDir)
   ]);
 
   const hasMcps = mcpState.ok && mcpState.items.length > 0;
@@ -1400,21 +1405,6 @@ async function selectContext() {
       t('No MCPs found in {0} and no skills found in {1}.', catalogPath, skillsCatalogDir)
     );
     return;
-  }
-
-  if (mcpState.ok && mcpState.projectInvalidJson) {
-    vscode.window.showWarningMessage(
-      t(
-        'The current .agents/mcp_config.json file contains invalid JSON and will be overwritten when saving.'
-      )
-    );
-  }
-  if (skillsState.ok && skillsState.projectInvalidJson) {
-    vscode.window.showWarningMessage(
-      t(
-        'The current .agents/skills.json file contains invalid JSON and will be overwritten when saving.'
-      )
-    );
   }
 
   /** @type {any[]} */
@@ -1455,13 +1445,14 @@ async function selectContext() {
   /** @type {string[]} */
   const syncErrorPaths = [];
 
-  const saveOptions = { projectConfigDir, pathFormat };
+  const saveOptions = { pathFormat };
 
   if (hasMcps) {
     const { syncResult } = await saveMcpSelection(
       folder,
       selectedMcps,
       mcpState.catalogServers,
+      catalogPath,
       globalConfigPath,
       saveOptions
     );
@@ -1473,17 +1464,16 @@ async function selectContext() {
   }
 
   if (hasSkills) {
-    const { projectWritten, syncResult } = await saveSkillsSelection(
+    const { syncResult } = await saveSkillsSelection(
       folder,
       selectedSkills,
-      skillsState.existingProjectData,
       skillsCatalogDir,
       globalSkillsConfigPath,
       saveOptions
     );
     if (syncResult.error) {
       syncErrorPaths.push(syncResult.invalidPath);
-    } else if (projectWritten || syncResult.written) {
+    } else if (syncResult.written) {
       shouldReload = true;
     }
   }
@@ -1787,6 +1777,8 @@ async function runInitializeCatalog(options = {}) {
  * @param {vscode.ExtensionContext} context
  */
 function activate(context) {
+  extensionWorkspaceState = context.workspaceState;
+
   const selectContextDisposable = vscode.commands.registerCommand(
     'agy-quickpick.selectContext',
     selectContext
@@ -1853,16 +1845,21 @@ function activate(context) {
   });
 }
 
-function deactivate() {}
+function deactivate() {
+  extensionWorkspaceState = null;
+}
 
 module.exports = {
   activate,
   deactivate,
+  WORKSPACE_PROFILES_KEY,
   getExtensionSettings,
   getGlobalPaths,
   getWorkspacePath,
   getOpenWorkspacePaths,
-  getProjectPaths,
+  normalizeWorkspaceKey,
+  getWorkspaceProfile,
+  setWorkspaceProfile,
   resolveFsPath,
   formatConfigPath,
   initializeCatalogPaths,
