@@ -1302,7 +1302,7 @@ async function selectMcps() {
   const selected = await vscode.window.showQuickPick(mcpState.items, {
     canPickMany: true,
     title: t('Agy QuickPick: Select MCPs'),
-    placeHolder: t('Select the active MCPs for this project (Enter to save)')
+    placeHolder: t('Select active MCPs')
   });
 
   if (selected === undefined) {
@@ -1383,7 +1383,7 @@ async function selectSkills() {
     matchOnDescription: true,
     matchOnDetail: true,
     title: t('Agy QuickPick: Select Skills'),
-    placeHolder: t('Select the active skills for this project (Enter to save)')
+    placeHolder: t('Select active skills')
   });
 
   if (selected === undefined) {
@@ -1484,7 +1484,7 @@ async function selectContext() {
     matchOnDescription: true,
     matchOnDetail: true,
     title: t('Agy QuickPick: Select MCPs and Skills'),
-    placeHolder: t('Select the active MCPs and Skills for this project (Enter to save)')
+    placeHolder: t('Select active MCPs and Skills')
   });
 
   if (selected === undefined) {
@@ -1567,8 +1567,6 @@ async function selectContext() {
  */
 async function manageGlobalSkills() {
   const { globalSkillsDir, skillsCatalogDir } = getGlobalPaths();
-  const { globalConfigDir: rawGlobalConfigDir } = getExtensionSettings();
-  const globalConfigLabel = rawGlobalConfigDir.replace(/[\\/]+$/, '');
   const [globalRes, catalogRes] = await Promise.all([
     listSkillsInDir(globalSkillsDir),
     listSkillsInDir(skillsCatalogDir)
@@ -1628,10 +1626,7 @@ async function manageGlobalSkills() {
     matchOnDescription: true,
     matchOnDetail: true,
     title: t('Agy QuickPick: Move Skills Between Global and Catalog'),
-    placeHolder: t(
-      'Checked = fixed global ({0}/skills) · Unchecked = per-project catalog',
-      globalConfigLabel
-    )
+    placeHolder: t('Checked = global · Unchecked = catalog')
   });
 
   if (selected === undefined) {
@@ -1847,7 +1842,7 @@ async function manageWorkspaceSkills() {
     matchOnDescription: true,
     matchOnDetail: true,
     title: t('Agy QuickPick: Move Skills Between Workspace and Catalog'),
-    placeHolder: t('Checked = local workspace ({0}/skills) · Unchecked = catalog', projectConfigDir)
+    placeHolder: t('Checked = workspace · Unchecked = catalog')
   });
 
   if (selected === undefined) {
