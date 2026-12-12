@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.2.0](https://github.com/ultimalien/agy-quickpick/compare/v2.1.0...v2.2.0) (2026-12-12)
+
+
+### Features
+
+* add QuickPick action buttons, item icons, and display settings ([d8683c6](https://github.com/ultimalien/agy-quickpick/commit/d8683c6c9ecacd8cdefee064faa4c2ad83bfffc1))
+
+
+### Bug Fixes
+
+* change default shortcut to Ctrl+K Q to avoid OS/AltGr conflicts ([ed85a6b](https://github.com/ultimalien/agy-quickpick/commit/ed85a6b707feb29053173f8e48c0ece3d89003fd))
+* shorten QuickPick placeholders to prevent truncation ([49f9322](https://github.com/ultimalien/agy-quickpick/commit/49f9322cfa501c69f74d1907d0e4a798056c6b72))
+
 ## [2.1.0](https://github.com/ultimalien/agy-quickpick/compare/v2.0.0...v2.1.0) (2026-12-11)
 
 
