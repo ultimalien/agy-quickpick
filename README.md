@@ -1,8 +1,12 @@
 <h1 align="center">
-  <img src="https://raw.githubusercontent.com/ultimalien/agy-quickpick/main/.github/social-preview.png" alt="Agy QuickPick" width="720" />
+  <img src="https://raw.githubusercontent.com/ultimalien/agy-quickpick/main/.github/banner.png" alt="Agy QuickPick" width="100%" />
 </h1>
 
-Toggle which Antigravity MCP servers and Skills are active per project from a single QuickPick (`Ctrl+K Q`)—keeping your agent context lean and auto-synced. Selections are stored internally per workspace in IDE storage (`workspaceState`)—without creating files or exposing secrets inside your repositories—and automatically synced to `~/.gemini/config/` whenever you switch projects or IDE windows.
+Keep your full catalog of Antigravity MCP servers and Skills ready, and pick only the ones you want **active** per project from a single QuickPick (`Ctrl+K Q`)—so heavy MCPs you rarely need don't bloat your agent's context.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ultimalien/agy-quickpick/main/.github/demo.gif" alt="Agy QuickPick demo" width="680" />
+</p>
 
 ## How It Works
 
@@ -31,17 +35,19 @@ Configurable via IDE settings under `agy-quickpick.*`. Path settings support `~`
 - `agy-quickpick.globalConfigDir` (default: `~/.gemini/config`): Antigravity global configuration directory.
 - `agy-quickpick.projectConfigDir` (default: `.agents`): workspace configuration folder used to locate local project skills.
 - `agy-quickpick.pathFormat` (default: `posix`): path format written to `mcp_config.json` and `skills.json` — `posix` uses `/` (e.g. `C:/Users/...`) and `native` uses OS-native separators.
+- `agy-quickpick.showSkillDescriptions` (default: `false`): show skill descriptions next to skill names in the QuickPick (search always matches descriptions even when hidden).
+- `agy-quickpick.sectionOrder` (default: `mcpsFirst`): order of sections in the unified QuickPick (`mcpsFirst` or `skillsFirst`).
 
 ## Usage
 
-- Keyboard shortcut: `Ctrl+K Q` (`Cmd+K Q` on macOS) opens **`Agy QuickPick: Select MCPs and Skills`**.
+- Keyboard shortcut: `Ctrl+K Q` (`Cmd+K Q` on macOS) opens **`Agy QuickPick: Select Active MCPs and Skills`**.
 - Command Palette (`Ctrl+Shift+P`):
-  - **`Agy QuickPick: Select MCPs and Skills`**
-  - **`Agy QuickPick: Select MCPs`**
-  - **`Agy QuickPick: Select Skills`**
+  - **`Agy QuickPick: Select Active MCPs and Skills`**
+  - **`Agy QuickPick: Select Active MCPs`**
+  - **`Agy QuickPick: Select Active Skills`**
   - **`Agy QuickPick: Move Skills Between Global and Catalog`**
   - **`Agy QuickPick: Move Skills Between Workspace and Catalog`**
-  - **`Agy QuickPick: Sync MCPs and Skills to Global`**
+  - **`Agy QuickPick: Sync MCPs and Skills with Global`**
   - **`Agy QuickPick: Open Catalog Folder`**
 
 ## Install
