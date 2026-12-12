@@ -1,6 +1,6 @@
-# Agy QuickPick
-
-![Agy QuickPick](https://raw.githubusercontent.com/ultimalien/agy-quickpick/main/.github/social-preview.png)
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/ultimalien/agy-quickpick/main/.github/social-preview.png" alt="Agy QuickPick" width="720" />
+</h1>
 
 Toggle which Antigravity MCP servers and Skills are active per project from a single QuickPick (`Ctrl+K Q`)—keeping your agent context lean and auto-synced. Selections are stored internally per workspace in IDE storage (`workspaceState`)—without creating files or exposing secrets inside your repositories—and automatically synced to `~/.gemini/config/` whenever you switch projects or IDE windows.
 
