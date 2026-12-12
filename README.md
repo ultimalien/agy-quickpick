@@ -6,30 +6,31 @@ Toggle which Antigravity MCP servers and Skills are active per project from a si
 
 ## How It Works
 
-- **Automatic initialization & migration**: on startup, when opening the catalog folder, when syncing, or when changing catalog path settings, Agy QuickPick automatically ensures `skills/` and `mcp_config.json` exist inside the extension's IDE global storage (`context.globalStorageUri`, or your custom `catalogDir`). If upgrading from v1.x with an existing `~/agy-quickpick` catalog—or when pointing `catalogDir` / `mcpCatalogPath` / `skillsCatalogDir` to a new empty location—your `mcp_config.json` and `skills/` are copied automatically without deleting the previous folder. Any new MCPs added manually to `~/.gemini/config/mcp_config.json` are merged into the catalog without overwriting existing entries.
-- **Master MCP catalog**: reads `<catalogDir>/mcp_config.json` (defaults to the IDE's extension global storage; configurable).
-- **Master Skills catalog**: scans subfolders containing `SKILL.md` inside `<catalogDir>/skills/` (a path Antigravity does not auto-discover globally).
-- **Open Catalog Folder**: run **`Agy QuickPick: Open Catalog Folder`** from the Command Palette to ensure the catalog is initialized and open the catalog directory in your OS file explorer so you can easily edit `mcp_config.json` or drop folders into `skills/`.
+- **Master MCP catalog**: reads your available MCP definitions from `<catalogDir>/mcp_config.json`, stored by default in the IDE's extension global storage.
+- **Master Skills catalog**: scans subfolders containing `SKILL.md` inside `<catalogDir>/skills/`, a path Antigravity does not auto-discover globally.
+- **Automatic catalog setup**: initializes the catalog automatically on startup and whenever you open, sync, or change catalog paths. Pointing catalog settings to a new empty location copies your existing catalog without deleting the previous folder.
+- **Global MCP import**: any MCPs added manually to `~/.gemini/config/mcp_config.json` are automatically merged into your catalog without overwriting existing entries.
+- **Open catalog folder**: opens the catalog directory directly in your OS file explorer from the Command Palette, making it easy to edit `mcp_config.json` or drop folders into `skills/`.
 - **Unified selector (`Ctrl+K Q`)**: opens a single multi-select QuickPick with **MCPs** and **Skills** sections. When confirmed with `Enter`:
-  - Saves only the selected MCP and Skill IDs in the IDE's internal `workspaceState` (no files written to your repo, no tokens/credentials copied into project folders).
-  - Resolves the selected MCPs from the master catalog (expanding `${workspaceFolder}` and directory restriction flags such as `--allow-dir`, `--allowed-dir`, `--allowed-dirs`, `--root-dir`, `--workspace-dir`) and syncs them to `~/.gemini/config/mcp_config.json`.
-  - Updates `~/.gemini/config/skills.json` with the skills catalog entry using `include_only`, preserving `inherits` and any other global entries (selecting 0 skills removes the catalog entry).
-  - Runs `workbench.action.webview.reloadWebviewAction` once only if a global config file on disk actually changed.
-- **Move skills between global and catalog**: **`Agy QuickPick: Move Skills Between Global and Catalog`** lets you choose which skills stay always-on globally in `~/.gemini/config/skills/` and which move into the per-project catalog at `<catalogDir>/skills/`.
-- **Move skills between workspace and catalog**: **`Agy QuickPick: Move Skills Between Workspace and Catalog`** lets you move skills between the current project's `<workspace>/.agents/skills/` folder and the reusable catalog at `<catalogDir>/skills/`, automatically updating the workspace's active skill profile and syncing `~/.gemini/config/skills.json`.
-- **Automatic sync & refresh**: when opening the IDE, switching project windows, changing multi-root workspace folders, changing `agy-quickpick.*` settings, or running **`Agy QuickPick: Sync MCPs and Skills to Global`** (which also merges any new global MCPs into the catalog first), updates `~/.gemini/config/mcp_config.json` (leaving `{ "mcpServers": {} }` if the project has no MCPs selected) and `~/.gemini/config/skills.json` (removing the catalog entry if the project has no skills selected). Skips writing and reloading if files are already identical.
-- **Localization**: supports English (default) and Spanish (`es`) automatically based on the IDE display language (`package.nls*.json` and `l10n/bundle.l10n*.json`).
+  - Saves only the selected MCP and Skill IDs in the IDE's internal `workspaceState`, without writing files or copying credentials into your repository.
+  - Resolves the selected MCPs from the master catalog—expanding `${workspaceFolder}` and directory restriction flags such as `--allow-dir`—and syncs them to `~/.gemini/config/mcp_config.json`.
+  - Updates `~/.gemini/config/skills.json` with the selected catalog skills using `include_only`, preserving `inherits` and any other global entries, or removes the catalog entry if none are selected.
+  - Reloads the IDE webview once only if a global config file on disk actually changed.
+- **Move skills between global and catalog**: choose which skills stay always-on globally in `~/.gemini/config/skills/` and which move into the per-project catalog at `<catalogDir>/skills/`.
+- **Move skills between workspace and catalog**: move skills between the current project's `<workspace>/.agents/skills/` folder and the reusable catalog at `<catalogDir>/skills/`, automatically updating the workspace's active skill profile and syncing `~/.gemini/config/skills.json`.
+- **Automatic sync & refresh**: automatically updates `~/.gemini/config/mcp_config.json` and `~/.gemini/config/skills.json` when opening the IDE, switching project windows, changing multi-root workspace folders, updating `agy-quickpick.*` settings, or running a manual sync. Skips writing and reloading if files are already identical.
+- **Localization**: supports English and Spanish automatically based on the IDE display language.
 
 ## Settings
 
-All paths are configurable via IDE settings (`agy-quickpick.*`) and support `~` and `${userHome}`:
+Configurable via IDE settings under `agy-quickpick.*`. Path settings support `~` and `${userHome}`:
 
-- `agy-quickpick.catalogDir` (default: `""` → IDE extension global storage): optional base directory override for the catalog.
-- `agy-quickpick.mcpCatalogPath` (optional): path to the master MCP catalog file; defaults to `<catalogDir>/mcp_config.json` when empty.
-- `agy-quickpick.skillsCatalogDir` (optional): path to the skills catalog folder; defaults to `<catalogDir>/skills` when empty.
+- `agy-quickpick.catalogDir` (default: IDE extension global storage): custom base directory for the catalog.
+- `agy-quickpick.mcpCatalogPath` (default: `<catalogDir>/mcp_config.json`): custom path to the master MCP catalog file.
+- `agy-quickpick.skillsCatalogDir` (default: `<catalogDir>/skills`): custom path to the skills catalog folder.
 - `agy-quickpick.globalConfigDir` (default: `~/.gemini/config`): Antigravity global configuration directory.
-- `agy-quickpick.projectConfigDir` (default: `.agents`): Antigravity workspace configuration directory inside each project (used to locate `<workspace>/<projectConfigDir>/skills/` when moving skills between workspace and catalog).
-- `agy-quickpick.pathFormat` (default: `posix`): single standard path format written to both `mcp_config.json` and `skills.json` (`posix` = forward slashes `/` and uppercase drive letter on Windows, e.g. `C:/Users/...`; `native` = OS-native separators).
+- `agy-quickpick.projectConfigDir` (default: `.agents`): workspace configuration folder used to locate local project skills.
+- `agy-quickpick.pathFormat` (default: `posix`): path format written to `mcp_config.json` and `skills.json` — `posix` uses `/` (e.g. `C:/Users/...`) and `native` uses OS-native separators.
 
 ## Usage
 
