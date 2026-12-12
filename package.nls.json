@@ -1,10 +1,10 @@
 {
-  "command.selectContext": "Agy QuickPick: Select MCPs and Skills",
-  "command.selectMcps": "Agy QuickPick: Select MCPs",
-  "command.selectSkills": "Agy QuickPick: Select Skills",
+  "command.selectContext": "Agy QuickPick: Select Active MCPs and Skills",
+  "command.selectMcps": "Agy QuickPick: Select Active MCPs",
+  "command.selectSkills": "Agy QuickPick: Select Active Skills",
   "command.manageGlobalSkills": "Agy QuickPick: Move Skills Between Global and Catalog",
   "command.manageWorkspaceSkills": "Agy QuickPick: Move Skills Between Workspace and Catalog",
-  "command.syncMcps": "Agy QuickPick: Sync MCPs and Skills to Global",
+  "command.syncMcps": "Agy QuickPick: Sync MCPs and Skills with Global",
   "command.openCatalogFolder": "Agy QuickPick: Open Catalog Folder",
   "config.title": "Agy QuickPick",
   "config.catalogDir.description": "Optional base directory for the Agy QuickPick catalog (contains mcp_config.json and the skills/ folder). When empty, uses the IDE's extension global storage. Supports ~ and ${userHome}.",
@@ -14,5 +14,9 @@
   "config.projectConfigDir.description": "Antigravity workspace configuration directory (default: .agents), used to locate <workspace>/<projectConfigDir>/skills/ when moving skills between workspace and catalog.",
   "config.pathFormat.description": "Standard path format written to mcp_config.json and skills.json.",
   "config.pathFormat.posix": "Forward slashes (/) and uppercase drive letter on Windows (e.g. C:/Users/...). Recommended for JSON.",
-  "config.pathFormat.native": "OS-native separators and uppercase drive letter on Windows (e.g. C:\\Users\\...)."
+  "config.pathFormat.native": "OS-native separators and uppercase drive letter on Windows (e.g. C:\\Users\\...).",
+  "config.showSkillDescriptions.description": "Show skill descriptions next to skill names in the QuickPick (search always matches descriptions even when hidden).",
+  "config.sectionOrder.description": "Order of sections in the unified MCPs and Skills QuickPick.",
+  "config.sectionOrder.mcpsFirst": "Show MCPs first, then Skills.",
+  "config.sectionOrder.skillsFirst": "Show Skills first, then MCPs."
 }

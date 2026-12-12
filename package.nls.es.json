@@ -1,10 +1,10 @@
 {
-  "command.selectContext": "Agy QuickPick: Seleccionar MCPs y Skills",
-  "command.selectMcps": "Agy QuickPick: Seleccionar MCPs",
-  "command.selectSkills": "Agy QuickPick: Seleccionar Skills",
+  "command.selectContext": "Agy QuickPick: Seleccionar MCPs y Skills activos",
+  "command.selectMcps": "Agy QuickPick: Seleccionar MCPs activos",
+  "command.selectSkills": "Agy QuickPick: Seleccionar Skills activas",
   "command.manageGlobalSkills": "Agy QuickPick: Mover skills entre global y catálogo",
   "command.manageWorkspaceSkills": "Agy QuickPick: Mover skills entre workspace y catálogo",
-  "command.syncMcps": "Agy QuickPick: Sincronizar MCPs y Skills al global",
+  "command.syncMcps": "Agy QuickPick: Sincronizar MCPs y Skills con el global",
   "command.openCatalogFolder": "Agy QuickPick: Abrir carpeta del catálogo",
   "config.title": "Agy QuickPick",
   "config.catalogDir.description": "Directorio base opcional del catálogo de Agy QuickPick (contiene mcp_config.json y la carpeta skills/). Si está vacío, usa el almacenamiento global de la extensión en el IDE. Soporta ~ y ${userHome}.",
@@ -14,5 +14,9 @@
   "config.projectConfigDir.description": "Directorio de configuración de Antigravity dentro de cada proyecto (por defecto: .agents), usado para ubicar <workspace>/<projectConfigDir>/skills/ al mover skills entre workspace y catálogo.",
   "config.pathFormat.description": "Formato estándar de rutas escrito en mcp_config.json y skills.json.",
   "config.pathFormat.posix": "Barras diagonales (/) y letra de unidad en mayúscula en Windows (ej. C:/Users/...). Recomendado para JSON.",
-  "config.pathFormat.native": "Separadores nativos del sistema operativo y letra de unidad en mayúscula en Windows (ej. C:\\Users\\...)."
+  "config.pathFormat.native": "Separadores nativos del sistema operativo y letra de unidad en mayúscula en Windows (ej. C:\\Users\\...).",
+  "config.showSkillDescriptions.description": "Mostrar las descripciones de las skills junto a su nombre en el QuickPick (la búsqueda siempre busca en las descripciones aunque estén ocultas).",
+  "config.sectionOrder.description": "Orden de las secciones en el QuickPick unificado de MCPs y Skills.",
+  "config.sectionOrder.mcpsFirst": "Mostrar MCPs primero y luego Skills.",
+  "config.sectionOrder.skillsFirst": "Mostrar Skills primero y luego MCPs."
 }

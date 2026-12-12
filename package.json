@@ -110,6 +110,24 @@
           ],
           "default": "posix",
           "description": "%config.pathFormat.description%"
+        },
+        "agy-quickpick.showSkillDescriptions": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.showSkillDescriptions.description%"
+        },
+        "agy-quickpick.sectionOrder": {
+          "type": "string",
+          "enum": [
+            "mcpsFirst",
+            "skillsFirst"
+          ],
+          "enumDescriptions": [
+            "%config.sectionOrder.mcpsFirst%",
+            "%config.sectionOrder.skillsFirst%"
+          ],
+          "default": "mcpsFirst",
+          "description": "%config.sectionOrder.description%"
         }
       }
     }

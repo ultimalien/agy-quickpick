@@ -1113,6 +1113,19 @@ async function syncCurrentWorkspace(options = {}) {
   }
 
   if ((mcpResult.synced && mcpResult.written) || (skillsResult.synced && skillsResult.written)) {
+    if (notify && !mcpResult.error && !skillsResult.error) {
+      const mcpSummary =
+        mcpResult.serverNames.length === 0
+          ? t('0 MCPs')
+          : t('{0} MCPs ({1})', mcpResult.serverNames.length, mcpResult.serverNames.join(', '));
+      const skillsSummary =
+        skillsResult.skillNames.length === 0
+          ? t('0 skills')
+          : t('{0} skills ({1})', skillsResult.skillNames.length, skillsResult.skillNames.join(', '));
+      vscode.window.showInformationMessage(
+        t('Synced with global · {0} · {1}.', mcpSummary, skillsSummary)
+      );
+    }
     await reloadIdeWindow();
     return { mcpResult, skillsResult };
   }
@@ -1127,7 +1140,7 @@ async function syncCurrentWorkspace(options = {}) {
         ? t('0 skills')
         : t('{0} skills ({1})', skillsResult.skillNames.length, skillsResult.skillNames.join(', '));
     vscode.window.showInformationMessage(
-      t('Global configuration was already in sync · {0} · {1}.', mcpSummary, skillsSummary)
+      t('Already in sync · {0} · {1}.', mcpSummary, skillsSummary)
     );
   }
 
@@ -1156,14 +1169,20 @@ async function loadMcpState(folder, catalogPath, workspaceState = extensionWorks
   const { mcps } = getWorkspaceProfile(workspaceState, folder);
   const activeSet = new Set(mcps);
 
+  const mcpEditButton = {
+    iconPath: new vscode.ThemeIcon('json'),
+    tooltip: t('Edit in mcp_config.json'),
+    agyAction: 'edit-mcp'
+  };
+
   const items = serverNames.map((name) => {
-    const cfg = catalogServers[name];
     return {
-      label: name,
-      description: formatServerDescription(cfg),
+      label: `$(mcp) ${name}`,
       picked: activeSet.has(name),
+      buttons: [mcpEditButton],
       agyType: 'mcp',
-      agyId: name
+      agyId: name,
+      agyCatalogPath: catalogPath
     };
   });
 
@@ -1223,14 +1242,41 @@ async function loadSkillsState(folder, skillsCatalogDir, workspaceState = extens
   const { skills } = getWorkspaceProfile(workspaceState, folder);
   const activeSet = new Set(skills);
 
-  const items = catalogRes.skills.map((skill) => ({
-    label: skill.name,
-    description: skill.name !== skill.dirName ? skill.dirName : '',
-    detail: skill.description || undefined,
-    picked: activeSet.has(skill.dirName),
-    agyType: 'skill',
-    agyId: skill.dirName
-  }));
+  const skillOpenFileButton = {
+    iconPath: new vscode.ThemeIcon('go-to-file'),
+    tooltip: t('Open SKILL.md'),
+    agyAction: 'open-skill-file'
+  };
+  const skillOpenFolderButton = {
+    iconPath: new vscode.ThemeIcon('folder-opened'),
+    tooltip: t('Open skill folder'),
+    agyAction: 'open-skill-folder'
+  };
+
+  const showSkillDescriptions = Boolean(
+    vscode.workspace.getConfiguration(CONFIG_SECTION).get('showSkillDescriptions', false)
+  );
+
+  const items = catalogRes.skills.map((skill) => {
+    const descParts = [];
+    if (skill.name !== skill.dirName) {
+      descParts.push(skill.dirName);
+    }
+    if (skill.description) {
+      descParts.push(skill.description);
+    }
+    const fullDescription = descParts.join(' · ');
+    return {
+      label: `$(notebook) ${skill.name}`,
+      description: showSkillDescriptions ? fullDescription || undefined : undefined,
+      picked: activeSet.has(skill.dirName),
+      buttons: [skillOpenFileButton, skillOpenFolderButton],
+      agyType: 'skill',
+      agyId: skill.dirName,
+      agyDescription: fullDescription,
+      agySkillDir: path.join(skillsCatalogDir, skill.dirName)
+    };
+  });
 
   return {
     ok: true,
@@ -1272,6 +1318,210 @@ async function saveSkillsSelection(
 }
 
 /**
+ * Abre mcp_config.json en el editor y posiciona el cursor en el servidor indicado.
+ * @param {string} catalogPath
+ * @param {string} mcpName
+ */
+async function openMcpInCatalog(catalogPath, mcpName) {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(catalogPath));
+  const editor = await vscode.window.showTextDocument(doc);
+  const needle = JSON.stringify(mcpName);
+  const idx = doc.getText().indexOf(needle);
+  if (idx >= 0) {
+    const pos = doc.positionAt(idx);
+    editor.selection = new vscode.Selection(pos, pos);
+    editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+  }
+}
+
+/**
+ * Abre SKILL.md de una skill en el editor.
+ * @param {string} skillDir
+ */
+async function openSkillFile(skillDir) {
+  const skillFilePath = path.join(skillDir, 'SKILL.md');
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(skillFilePath));
+  await vscode.window.showTextDocument(doc);
+}
+
+function matchesDescriptionQuery(description, query) {
+  const tokens = String(query || '')
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (tokens.length === 0 || !description) {
+    return false;
+  }
+  const haystack = description.toLowerCase();
+  return tokens.every((token) => haystack.includes(token));
+}
+
+/**
+ * Muestra un QuickPick multi-select con botones en la barra de título y en cada ítem.
+ * @param {any[]} items
+ * @param {{ title: string, placeHolder: string, matchOnDescription?: boolean, matchOnDetail?: boolean }} options
+ * @returns {Promise<any[] | undefined>}
+ */
+function showMultiQuickPickWithButtons(items, options) {
+  return new Promise((resolve) => {
+    const qp = vscode.window.createQuickPick();
+    qp.canSelectMany = true;
+    qp.title = options.title;
+    qp.placeholder = options.placeHolder;
+    qp.matchOnDescription = Boolean(options.matchOnDescription);
+    qp.matchOnDetail = Boolean(options.matchOnDetail);
+
+    const hasSkills = items.some((item) => item.agyType === 'skill');
+    let showSkillDescriptions = Boolean(
+      vscode.workspace.getConfiguration(CONFIG_SECTION).get('showSkillDescriptions', false)
+    );
+
+    const openCatalogBtn = {
+      iconPath: new vscode.ThemeIcon('folder-opened'),
+      tooltip: t('Open Catalog Folder'),
+      agyHeaderAction: 'open-catalog'
+    };
+
+    const buildHeaderButtons = () => {
+      if (!hasSkills) {
+        return [openCatalogBtn];
+      }
+      const toggleDescBtn = {
+        iconPath: new vscode.ThemeIcon(showSkillDescriptions ? 'eye-closed' : 'eye'),
+        tooltip: showSkillDescriptions
+          ? t('Hide skill descriptions')
+          : t('Show skill descriptions'),
+        agyHeaderAction: 'toggle-descriptions'
+      };
+      return [toggleDescBtn, openCatalogBtn];
+    };
+
+    const getItemKey = (item) =>
+      item && item.agyType && item.agyId ? `${item.agyType}:${item.agyId}` : '';
+
+    const selectedKeys = new Set(
+      items.filter((item) => item.picked).map(getItemKey).filter(Boolean)
+    );
+
+    let isRefreshingItems = false;
+    const refreshItems = (query) => {
+      isRefreshingItems = true;
+      try {
+        const nextItems = items.map((item) => {
+          if (item.agyType !== 'skill') {
+            return item;
+          }
+          const hiddenMatch =
+            !showSkillDescriptions && matchesDescriptionQuery(item.agyDescription, query);
+          return {
+            ...item,
+            description: showSkillDescriptions ? item.agyDescription || undefined : undefined,
+            alwaysShow: hiddenMatch
+          };
+        });
+        items = nextItems;
+        qp.items = nextItems;
+        qp.selectedItems = nextItems.filter((item) => selectedKeys.has(getItemKey(item)));
+      } finally {
+        isRefreshingItems = false;
+      }
+    };
+
+    qp.buttons = buildHeaderButtons();
+    refreshItems('');
+
+    let resolved = false;
+    const finish = (value) => {
+      if (!resolved) {
+        resolved = true;
+        resolve(value);
+      }
+    };
+
+    qp.onDidChangeSelection((selection) => {
+      if (isRefreshingItems) {
+        return;
+      }
+      selectedKeys.clear();
+      for (const item of selection) {
+        const key = getItemKey(item);
+        if (key) {
+          selectedKeys.add(key);
+        }
+      }
+    });
+
+    qp.onDidChangeValue((value) => {
+      if (showSkillDescriptions || !hasSkills) {
+        return;
+      }
+      const needsUpdate = items.some((item) => {
+        if (item.agyType !== 'skill') {
+          return false;
+        }
+        const shouldShow = matchesDescriptionQuery(item.agyDescription, value);
+        return Boolean(item.alwaysShow) !== shouldShow;
+      });
+      if (needsUpdate) {
+        refreshItems(value);
+      }
+    });
+
+    qp.onDidAccept(() => {
+      finish([...qp.selectedItems]);
+      qp.hide();
+    });
+
+    qp.onDidTriggerButton(async (button) => {
+      const action = button && button.agyHeaderAction;
+      if (action === 'toggle-descriptions') {
+        showSkillDescriptions = !showSkillDescriptions;
+        qp.buttons = buildHeaderButtons();
+        refreshItems(qp.value);
+        try {
+          await vscode.workspace
+            .getConfiguration(CONFIG_SECTION)
+            .update('showSkillDescriptions', showSkillDescriptions, vscode.ConfigurationTarget.Global);
+        } catch (err) {
+          console.error('Agy QuickPick config update error:', err);
+        }
+        return;
+      }
+      if (action === 'open-catalog') {
+        finish(undefined);
+        qp.hide();
+        await openCatalogFolder();
+      }
+    });
+
+    qp.onDidTriggerItemButton(async (event) => {
+      const action = event.button && event.button.agyAction;
+      const item = event.item;
+      if (!action || !item) {
+        return;
+      }
+      finish(undefined);
+      qp.hide();
+      if (action === 'edit-mcp' && item.agyCatalogPath) {
+        await openMcpInCatalog(item.agyCatalogPath, item.agyId);
+      } else if (action === 'open-skill-file' && item.agySkillDir) {
+        await openSkillFile(item.agySkillDir);
+      } else if (action === 'open-skill-folder' && item.agySkillDir) {
+        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(item.agySkillDir));
+      }
+    });
+
+    qp.onDidHide(() => {
+      finish(undefined);
+      qp.dispose();
+    });
+
+    qp.show();
+  });
+}
+
+/**
  * Comando: selecciona MCPs desde el catálogo maestro, guarda sus IDs en workspaceState y los sincroniza al global.
  */
 async function selectMcps() {
@@ -1299,9 +1549,9 @@ async function selectMcps() {
     return;
   }
 
-  const selected = await vscode.window.showQuickPick(mcpState.items, {
-    canPickMany: true,
-    title: t('Agy QuickPick: Select MCPs'),
+  const selected = await showMultiQuickPickWithButtons(mcpState.items, {
+    matchOnDescription: true,
+    title: t('Agy QuickPick: Select Active MCPs'),
     placeHolder: t('Select active MCPs')
   });
 
@@ -1330,6 +1580,11 @@ async function selectMcps() {
   }
 
   if (syncResult.written) {
+    const summary =
+      selectedNames.length === 0
+        ? t('0 MCPs')
+        : t('{0} MCPs ({1})', selectedNames.length, selectedNames.join(', '));
+    vscode.window.showInformationMessage(t('Active for this workspace: {0}.', summary));
     await reloadIdeWindow();
     return;
   }
@@ -1378,11 +1633,10 @@ async function selectSkills() {
     return;
   }
 
-  const selected = await vscode.window.showQuickPick(skillsState.items, {
-    canPickMany: true,
+  const selected = await showMultiQuickPickWithButtons(skillsState.items, {
     matchOnDescription: true,
     matchOnDetail: true,
-    title: t('Agy QuickPick: Select Skills'),
+    title: t('Agy QuickPick: Select Active Skills'),
     placeHolder: t('Select active skills')
   });
 
@@ -1410,6 +1664,11 @@ async function selectSkills() {
   }
 
   if (syncResult.written) {
+    const summary =
+      selectedDirNames.length === 0
+        ? t('0 skills')
+        : t('{0} skills ({1})', selectedDirNames.length, selectedDirNames.join(', '));
+    vscode.window.showInformationMessage(t('Active for this workspace: {0}.', summary));
     await reloadIdeWindow();
     return;
   }
@@ -1462,28 +1721,33 @@ async function selectContext() {
     return;
   }
 
+  const sectionOrder = vscode.workspace
+    .getConfiguration(CONFIG_SECTION)
+    .get('sectionOrder', 'mcpsFirst');
+  const orderedSections = sectionOrder === 'skillsFirst' ? ['skills', 'mcps'] : ['mcps', 'skills'];
+
   /** @type {any[]} */
   const combinedItems = [];
-  if (hasMcps) {
-    combinedItems.push({
-      label: 'MCPs',
-      kind: vscode.QuickPickItemKind.Separator
-    });
-    combinedItems.push(...mcpState.items);
-  }
-  if (hasSkills) {
-    combinedItems.push({
-      label: 'Skills',
-      kind: vscode.QuickPickItemKind.Separator
-    });
-    combinedItems.push(...skillsState.items);
+  for (const section of orderedSections) {
+    if (section === 'mcps' && hasMcps) {
+      combinedItems.push({
+        label: 'MCPs',
+        kind: vscode.QuickPickItemKind.Separator
+      });
+      combinedItems.push(...mcpState.items);
+    } else if (section === 'skills' && hasSkills) {
+      combinedItems.push({
+        label: 'Skills',
+        kind: vscode.QuickPickItemKind.Separator
+      });
+      combinedItems.push(...skillsState.items);
+    }
   }
 
-  const selected = await vscode.window.showQuickPick(combinedItems, {
-    canPickMany: true,
+  const selected = await showMultiQuickPickWithButtons(combinedItems, {
     matchOnDescription: true,
     matchOnDetail: true,
-    title: t('Agy QuickPick: Select MCPs and Skills'),
+    title: t('Agy QuickPick: Select Active MCPs and Skills'),
     placeHolder: t('Select active MCPs and Skills')
   });
 
@@ -1546,11 +1810,6 @@ async function selectContext() {
     return;
   }
 
-  if (shouldReload) {
-    await reloadIdeWindow();
-    return;
-  }
-
   const parts = [];
   if (hasMcps) {
     parts.push(t('{0} MCPs', selectedMcps.length));
@@ -1558,6 +1817,13 @@ async function selectContext() {
   if (hasSkills) {
     parts.push(t('{0} skills', selectedSkills.length));
   }
+
+  if (shouldReload) {
+    vscode.window.showInformationMessage(t('Active for this workspace: {0}.', parts.join(' · ')));
+    await reloadIdeWindow();
+    return;
+  }
+
   vscode.window.showInformationMessage(t('No changes on disk ({0} active).', parts.join(' · ')));
 }
 
@@ -1596,7 +1862,7 @@ async function manageGlobalSkills() {
       continue;
     }
     items.push({
-      label: skill.name,
+      label: `$(notebook) ${skill.name}`,
       description: inGlobal ? t('global (always active)') : t('catalog (per project)'),
       detail: skill.description || undefined,
       picked: inGlobal,
@@ -1812,7 +2078,7 @@ async function manageWorkspaceSkills() {
       continue;
     }
     items.push({
-      label: skill.name,
+      label: `$(notebook) ${skill.name}`,
       description: inWorkspace ? t('workspace (local to project)') : t('catalog (per project)'),
       detail: skill.description || undefined,
       picked: inWorkspace,
@@ -1998,7 +2264,7 @@ async function runInitializeCatalog(options = {}) {
     legacyCatalogDir: getLegacyCatalogDirIfApplicable()
   });
 
-  const selectActionLabel = t('Select MCPs and Skills');
+  const selectActionLabel = t('Select Active MCPs and Skills');
   const moveSkillsActionLabel = t('Move Skills to Catalog');
   const openCatalogActionLabel = t('Open Catalog Folder');
 
@@ -2210,6 +2476,15 @@ function activate(context) {
           event.affectsConfiguration(`${CONFIG_SECTION}.catalogDir`) ||
           event.affectsConfiguration(`${CONFIG_SECTION}.mcpCatalogPath`) ||
           event.affectsConfiguration(`${CONFIG_SECTION}.skillsCatalogDir`);
+        const syncRelevantChanged =
+          catalogPathChanged ||
+          event.affectsConfiguration(`${CONFIG_SECTION}.globalConfigDir`) ||
+          event.affectsConfiguration(`${CONFIG_SECTION}.projectConfigDir`) ||
+          event.affectsConfiguration(`${CONFIG_SECTION}.pathFormat`);
+
+        if (!syncRelevantChanged) {
+          return;
+        }
 
         if (catalogPathChanged) {
           const nextPaths = getGlobalPaths();
