@@ -52,7 +52,7 @@ Configurable via IDE settings under `agy-quickpick.*`. Path settings support `~`
 
 ## Install
 
-Install directly from Open VSX / Antigravity IDE Extensions by searching for **`Agy QuickPick`** (`ultimalien.agy-quickpick`), or via CLI:
+Install directly from [Open VSX](https://open-vsx.org/extension/ultimalien/agy-quickpick) / Antigravity IDE Extensions by searching for **`Agy QuickPick`** (`ultimalien.agy-quickpick`), or via CLI:
 
 ```powershell
 antigravity-ide --install-extension ultimalien.agy-quickpick

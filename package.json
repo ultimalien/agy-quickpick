@@ -1,7 +1,7 @@
 {
   "name": "agy-quickpick",
   "displayName": "Agy QuickPick",
-  "description": "Toggle Antigravity MCP servers and Skills per project from a single QuickPick—auto-switching your active profile whenever you change projects or windows.",
+  "description": "Keep your full catalog of Antigravity MCP servers and Skills ready, and pick only the ones you want active per project from a single QuickPick—so heavy MCPs you rarely need don't bloat your agent's context.",
   "version": "2.2.0",
   "publisher": "ultimalien",
   "license": "MIT",
@@ -25,7 +25,8 @@
     "vscode": "^1.85.0"
   },
   "categories": [
-    "AI"
+    "AI",
+    "Other"
   ],
   "main": "./extension.js",
   "l10n": "./l10n",
