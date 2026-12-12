@@ -49,6 +49,31 @@ $licenseElement = if ($hasLicense) { "`n    <License>extension/LICENSE</License>
 $licenseAsset = if ($hasLicense) { "`n    <Asset Type=`"Microsoft.VisualStudio.Services.Content.License`" Path=`"extension/LICENSE`" Addressable=`"true`" />" } else { '' }
 $changelogAsset = if ($hasChangelog) { "`n    <Asset Type=`"Microsoft.VisualStudio.Services.Content.Changelog`" Path=`"extension/CHANGELOG.md`" Addressable=`"true`" />" } else { '' }
 
+$repoUrl = if ($pkg.repository -is [string]) { $pkg.repository } elseif ($pkg.repository.url) { $pkg.repository.url } else { '' }
+$bugsUrl = if ($pkg.bugs -is [string]) { $pkg.bugs } elseif ($pkg.bugs.url) { $pkg.bugs.url } else { '' }
+$homepageUrl = if ($pkg.homepage) { $pkg.homepage } else { '' }
+
+$manifestProperties = @(
+    "      <Property Id=`"Microsoft.VisualStudio.Code.Engine`" Value=`"$([System.Security.SecurityElement]::Escape($pkg.engines.vscode))`" />"
+)
+if ($repoUrl) {
+    $escapedRepoUrl = [System.Security.SecurityElement]::Escape($repoUrl)
+    $manifestProperties += "      <Property Id=`"Microsoft.VisualStudio.Services.Links.Source`" Value=`"$escapedRepoUrl`" />"
+    $manifestProperties += "      <Property Id=`"Microsoft.VisualStudio.Services.Links.Getstarted`" Value=`"$escapedRepoUrl`" />"
+    if ($repoUrl -match 'github\.com') {
+        $manifestProperties += "      <Property Id=`"Microsoft.VisualStudio.Services.Links.GitHub`" Value=`"$escapedRepoUrl`" />"
+    }
+}
+if ($bugsUrl) {
+    $escapedBugsUrl = [System.Security.SecurityElement]::Escape($bugsUrl)
+    $manifestProperties += "      <Property Id=`"Microsoft.VisualStudio.Services.Links.Support`" Value=`"$escapedBugsUrl`" />"
+}
+if ($homepageUrl) {
+    $escapedHomepageUrl = [System.Security.SecurityElement]::Escape($homepageUrl)
+    $manifestProperties += "      <Property Id=`"Microsoft.VisualStudio.Services.Links.Learn`" Value=`"$escapedHomepageUrl`" />"
+}
+$propertiesXml = $manifestProperties -join "`n"
+
 $vsixManifestXml = @"
 <?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
@@ -60,7 +85,7 @@ $vsixManifestXml = @"
     <Categories>$categories</Categories>
     <GalleryFlags>Public</GalleryFlags>$iconElement$licenseElement
     <Properties>
-      <Property Id="Microsoft.VisualStudio.Code.Engine" Value="$($pkg.engines.vscode)" />
+$propertiesXml
     </Properties>
   </Metadata>
   <Installation>

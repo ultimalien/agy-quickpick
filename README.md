@@ -2,7 +2,7 @@
 
 ![Agy QuickPick](https://raw.githubusercontent.com/ultimalien/agy-quickpick/main/.github/social-preview.png)
 
-Toggle which Antigravity MCP servers and Skills are active per project from a single QuickPick (`Ctrl+Alt+M`)—keeping your agent context lean and auto-synced. Selections are stored internally per workspace in IDE storage (`workspaceState`)—without creating files or exposing secrets inside your repositories—and automatically synced to `~/.gemini/config/` whenever you switch projects or IDE windows.
+Toggle which Antigravity MCP servers and Skills are active per project from a single QuickPick (`Ctrl+K Q`)—keeping your agent context lean and auto-synced. Selections are stored internally per workspace in IDE storage (`workspaceState`)—without creating files or exposing secrets inside your repositories—and automatically synced to `~/.gemini/config/` whenever you switch projects or IDE windows.
 
 ## How It Works
 
@@ -10,7 +10,7 @@ Toggle which Antigravity MCP servers and Skills are active per project from a si
 - **Master MCP catalog**: reads `<catalogDir>/mcp_config.json` (defaults to the IDE's extension global storage; configurable).
 - **Master Skills catalog**: scans subfolders containing `SKILL.md` inside `<catalogDir>/skills/` (a path Antigravity does not auto-discover globally).
 - **Open Catalog Folder**: run **`Agy QuickPick: Open Catalog Folder`** from the Command Palette to ensure the catalog is initialized and open the catalog directory in your OS file explorer so you can easily edit `mcp_config.json` or drop folders into `skills/`.
-- **Unified selector (`Ctrl+Alt+M`)**: opens a single multi-select QuickPick with **MCPs** and **Skills** sections. When confirmed with `Enter`:
+- **Unified selector (`Ctrl+K Q`)**: opens a single multi-select QuickPick with **MCPs** and **Skills** sections. When confirmed with `Enter`:
   - Saves only the selected MCP and Skill IDs in the IDE's internal `workspaceState` (no files written to your repo, no tokens/credentials copied into project folders).
   - Resolves the selected MCPs from the master catalog (expanding `${workspaceFolder}` and directory restriction flags such as `--allow-dir`, `--allowed-dir`, `--allowed-dirs`, `--root-dir`, `--workspace-dir`) and syncs them to `~/.gemini/config/mcp_config.json`.
   - Updates `~/.gemini/config/skills.json` with the skills catalog entry using `include_only`, preserving `inherits` and any other global entries (selecting 0 skills removes the catalog entry).
@@ -33,7 +33,7 @@ All paths are configurable via IDE settings (`agy-quickpick.*`) and support `~` 
 
 ## Usage
 
-- Keyboard shortcut: `Ctrl+Alt+M` (`Cmd+Alt+M` on macOS) opens **`Agy QuickPick: Select MCPs and Skills`**.
+- Keyboard shortcut: `Ctrl+K Q` (`Cmd+K Q` on macOS) opens **`Agy QuickPick: Select MCPs and Skills`**.
 - Command Palette (`Ctrl+Shift+P`):
   - **`Agy QuickPick: Select MCPs and Skills`**
   - **`Agy QuickPick: Select MCPs`**

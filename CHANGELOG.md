@@ -18,10 +18,9 @@
 
 ### ⚠ BREAKING CHANGES
 
-* **Per-workspace profiles moved to IDE `workspaceState`**: Agy QuickPick no longer creates or reads `.agents/mcp_config.json` or `.agents/skills.json` inside your repositories. Only MCP and Skill IDs are stored internally in the IDE—preventing secrets/tokens and local paths from leaking into Git.
-  * *Migration*: press `Ctrl+Alt+M` once per project to re-select your active MCPs and Skills. You can safely delete old `.agents/mcp_config.json` (and `.agents/skills.json` if created only by v1.x) from your repos.
-* **Default catalog moved to IDE `globalStorageUri`**: the master catalog (`mcp_config.json` and `skills/`) now lives in the extension's IDE global storage by default instead of `~/agy-quickpick`, keeping your home folder clean. Use the new **`Agy QuickPick: Open Catalog Folder`** command to access it anytime.
-  * *Migration*: if you already had a catalog in `~/agy-quickpick`, either set `agy-quickpick.catalogDir` to `~/agy-quickpick` in your IDE settings, or run **`Agy QuickPick: Open Catalog Folder`** and move your `mcp_config.json` and `skills/` there.
+* per-workspace profiles moved from `.agents/mcp_config.json` and `.agents/skills.json` to IDE `workspaceState`
+* default master catalog moved from `~/agy-quickpick` to the extension's IDE `globalStorageUri`
+
 
 ### Features
 

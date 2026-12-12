@@ -66,8 +66,8 @@
     "keybindings": [
       {
         "command": "agy-quickpick.selectContext",
-        "key": "ctrl+alt+m",
-        "mac": "cmd+alt+m"
+        "key": "ctrl+k q",
+        "mac": "cmd+k q"
       }
     ],
     "configuration": {
