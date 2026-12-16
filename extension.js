@@ -55,9 +55,14 @@ const {
   buildNextPluginsConfig,
   resolveInstalledPluginEnabled,
   buildNextAntigravityConfigWithPlugins,
-  syncWorkspacePluginsToGlobal,
-  selectPlugins
+  syncWorkspacePluginsToGlobal
 } = require('./src/plugins');
+const {
+  selectPlugins,
+  manageGlobalPlugins,
+  applyWorkspacePluginMoves,
+  manageWorkspacePlugins
+} = require('./src/pluginsCommands');
 const {
   copyCatalogIfTargetEmpty,
   initializeCatalogPaths,
@@ -103,6 +108,14 @@ function activate(context) {
   const manageWorkspaceSkillsDisposable = vscode.commands.registerCommand(
     'agy-quickpick.manageWorkspaceSkills',
     manageWorkspaceSkills
+  );
+  const manageGlobalPluginsDisposable = vscode.commands.registerCommand(
+    'agy-quickpick.manageGlobalPlugins',
+    manageGlobalPlugins
+  );
+  const manageWorkspacePluginsDisposable = vscode.commands.registerCommand(
+    'agy-quickpick.manageWorkspacePlugins',
+    manageWorkspacePlugins
   );
   const syncDisposable = vscode.commands.registerCommand('agy-quickpick.syncMcps', async () => {
     await runInitializeCatalog({ interactive: false });
@@ -199,6 +212,8 @@ function activate(context) {
     selectPluginsDisposable,
     manageGlobalSkillsDisposable,
     manageWorkspaceSkillsDisposable,
+    manageGlobalPluginsDisposable,
+    manageWorkspacePluginsDisposable,
     syncDisposable,
     openCatalogDisposable,
     foldersDisposable,
@@ -257,6 +272,9 @@ module.exports = {
   moveDirectory,
   applyWorkspaceSkillMoves,
   manageWorkspaceSkills,
+  applyWorkspacePluginMoves,
+  manageGlobalPlugins,
+  manageWorkspacePlugins,
   DEFAULT_SECTION_ORDER,
   resolveSectionOrder
 };

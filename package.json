@@ -61,6 +61,14 @@
         "title": "%command.manageWorkspaceSkills%"
       },
       {
+        "command": "agy-quickpick.manageGlobalPlugins",
+        "title": "%command.manageGlobalPlugins%"
+      },
+      {
+        "command": "agy-quickpick.manageWorkspacePlugins",
+        "title": "%command.manageWorkspacePlugins%"
+      },
+      {
         "command": "agy-quickpick.syncMcps",
         "title": "%command.syncMcps%"
       },

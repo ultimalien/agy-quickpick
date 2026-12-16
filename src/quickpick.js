@@ -117,7 +117,7 @@ function showMultiQuickPickWithButtons(items, options) {
             ...item,
             description: showSkillDescriptions
               ? item.agyDescription || undefined
-              : item.agyCompactDescription || undefined,
+              : undefined,
             alwaysShow: hiddenMatch
           };
         });

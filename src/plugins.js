@@ -19,17 +19,13 @@ const {
 } = require('./fsUtils');
 const {
   t,
-  getGlobalPaths,
-  getOpenWorkspacePaths,
-  resolveWorkspaceFolder,
-  reloadIdeWindow
+  getOpenWorkspacePaths
 } = require('./vscodeUtils');
 const {
   getExtensionWorkspaceState,
   getWorkspaceProfile,
   setWorkspaceProfile
 } = require('./workspaceState');
-const { showMultiQuickPickWithButtons } = require('./quickpick');
 
 /**
  * Parsea un manifiesto plugin.json (soporta JSONC).
@@ -484,18 +480,16 @@ async function loadPluginsState(
       descParts.push(plugin.description);
     }
     const fullDescription = descParts.join(' · ');
-    const compactDescription = sourceTag;
 
     return {
       label: `$(plug) ${plugin.name}`,
-      description: showSkillDescriptions ? fullDescription : compactDescription,
+      description: showSkillDescriptions ? fullDescription || undefined : undefined,
       picked,
       buttons: [pluginOpenManifestButton, pluginOpenFolderButton],
       agyType: 'plugin',
       agyId: plugin.dirName,
       agyPluginSource: source,
       agyDescription: fullDescription,
-      agyCompactDescription: compactDescription,
       agyPluginDir: plugin.pluginPath,
       agyManifestPath: plugin.manifestPath
     };
@@ -561,108 +555,6 @@ async function savePluginsSelection(
   return { profileChanged, syncResult };
 }
 
-/**
- * Comando: selecciona plugins activos (instalados del Marketplace y del catálogo externo),
- * guarda el perfil en workspaceState y los sincroniza a config.json y plugins.json.
- */
-async function selectPlugins() {
-  const folder = await resolveWorkspaceFolder(t('Choose the workspace to configure Plugins'));
-  if (!folder) {
-    return;
-  }
-
-  const {
-    globalPluginsDir,
-    pluginsCatalogDir,
-    globalPluginsConfigPath,
-    globalAntigravityConfigPath,
-    pathFormat
-  } = getGlobalPaths();
-  const pluginsState = await loadPluginsState(
-    folder,
-    globalPluginsDir,
-    pluginsCatalogDir,
-    globalAntigravityConfigPath
-  );
-
-  if (pluginsState.items.length === 0) {
-    vscode.window.showInformationMessage(
-      t('No plugins found in {0} or {1}.', globalPluginsDir, pluginsCatalogDir)
-    );
-    return;
-  }
-
-  const selected = await showMultiQuickPickWithButtons(pluginsState.items, {
-    matchOnDescription: true,
-    matchOnDetail: true,
-    title: t('Agy QuickPick: Select Active Plugins'),
-    placeHolder: t('Select active plugins')
-  });
-
-  if (selected === undefined) {
-    return;
-  }
-
-  const selectedInstalled = selected
-    .filter((item) => item.agyPluginSource === 'installed')
-    .map((item) => item.agyId);
-  const selectedCatalog = selected
-    .filter((item) => item.agyPluginSource === 'catalog')
-    .map((item) => item.agyId);
-  const allSelectedIds = [...selectedInstalled, ...selectedCatalog].sort((a, b) =>
-    a.localeCompare(b)
-  );
-
-  const { syncResult } = await savePluginsSelection(
-    folder,
-    selectedInstalled,
-    selectedCatalog,
-    pluginsState.installedPlugins.length > 0,
-    globalPluginsConfigPath,
-    globalAntigravityConfigPath,
-    globalPluginsDir,
-    pluginsCatalogDir,
-    { pathFormat }
-  );
-
-  if (syncResult.error) {
-    vscode.window.showWarningMessage(
-      t(
-        'Workspace profile saved, but global sync failed due to invalid JSON in {0}.',
-        syncResult.invalidPath
-      )
-    );
-    if (syncResult.written) {
-      await reloadIdeWindow();
-    }
-    return;
-  }
-
-  if (syncResult.written) {
-    const summary =
-      allSelectedIds.length === 0
-        ? t('0 plugins')
-        : t('{0} plugins ({1})', allSelectedIds.length, allSelectedIds.join(', '));
-    vscode.window.showInformationMessage(t('Active for this workspace: {0}.', summary));
-    await reloadIdeWindow();
-    return;
-  }
-
-  if (allSelectedIds.length === 0) {
-    vscode.window.showInformationMessage(
-      t('Workspace profile saved; no plugins were active (no changes).')
-    );
-  } else {
-    vscode.window.showInformationMessage(
-      t(
-        'Workspace profile saved; global plugins configuration was already up to date ({0} active plugins): {1}.',
-        allSelectedIds.length,
-        allSelectedIds.join(', ')
-      )
-    );
-  }
-}
-
 module.exports = {
   parsePluginManifest,
   listPluginsInDir,
@@ -672,6 +564,5 @@ module.exports = {
   buildNextAntigravityConfigWithPlugins,
   syncWorkspacePluginsToGlobal,
   loadPluginsState,
-  savePluginsSelection,
-  selectPlugins
+  savePluginsSelection
 };
