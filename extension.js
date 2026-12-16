@@ -2146,7 +2146,7 @@ async function loadPluginsState(
     const compactDescription = sourceTag;
 
     return {
-      label: `$(extensions) ${plugin.name}`,
+      label: `$(plug) ${plugin.name}`,
       description: showSkillDescriptions ? fullDescription : compactDescription,
       picked,
       buttons: [pluginOpenManifestButton, pluginOpenFolderButton],
