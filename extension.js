@@ -44,8 +44,8 @@ function t(message, ...args) {
 
 /**
  * Lee las preferencias de rutas desde la configuración de VS Code (con overrides opcionales).
- * @param {Partial<{ catalogDir: string, mcpCatalogPath: string, skillsCatalogDir: string, globalConfigDir: string, projectConfigDir: string, pathFormat: 'posix' | 'native' }>} [overrides]
- * @returns {{ catalogDir: string, mcpCatalogPath: string, skillsCatalogDir: string, globalConfigDir: string, projectConfigDir: string, pathFormat: 'posix' | 'native' }}
+ * @param {Partial<{ catalogDir: string, mcpCatalogPath: string, skillsCatalogDir: string, pluginsCatalogDir: string, globalConfigDir: string, projectConfigDir: string, pathFormat: 'posix' | 'native' }>} [overrides]
+ * @returns {{ catalogDir: string, mcpCatalogPath: string, skillsCatalogDir: string, pluginsCatalogDir: string, globalConfigDir: string, projectConfigDir: string, pathFormat: 'posix' | 'native' }}
  */
 function getExtensionSettings(overrides = {}) {
   const cfg =
@@ -68,6 +68,7 @@ function getExtensionSettings(overrides = {}) {
     catalogDir: readString('catalogDir', ''),
     mcpCatalogPath: readString('mcpCatalogPath', ''),
     skillsCatalogDir: readString('skillsCatalogDir', ''),
+    pluginsCatalogDir: readString('pluginsCatalogDir', ''),
     globalConfigDir: readString('globalConfigDir', DEFAULT_GLOBAL_CONFIG_DIR) || DEFAULT_GLOBAL_CONFIG_DIR,
     projectConfigDir: readString('projectConfigDir', DEFAULT_PROJECT_CONFIG_DIR) || DEFAULT_PROJECT_CONFIG_DIR,
     pathFormat
@@ -198,64 +199,100 @@ function sanitizeIdList(value) {
 }
 
 /**
- * Obtiene el perfil guardado (IDs de MCPs y Skills) para un workspace desde workspaceState.
+ * Obtiene el perfil guardado (IDs de MCPs, Skills y Plugins) para un workspace desde workspaceState.
+ * installedPlugins es null cuando el workspace aún no ha configurado plugins instalados en ~/.gemini/config/plugins,
+ * evitando sobrescribir el estado actual de config.json hasta que el usuario confirme una selección.
  * @param {vscode.Memento | null | undefined} workspaceState
  * @param {vscode.WorkspaceFolder | string} folderOrPath
- * @returns {{ mcps: string[], skills: string[] }}
+ * @returns {{ mcps: string[], skills: string[], plugins: string[], installedPlugins: string[] | null }}
  */
 function getWorkspaceProfile(workspaceState, folderOrPath) {
   const state = workspaceState || extensionWorkspaceState;
   if (!state || typeof state.get !== 'function') {
-    return { mcps: [], skills: [] };
+    return { mcps: [], skills: [], plugins: [], installedPlugins: null };
   }
   const profiles = state.get(WORKSPACE_PROFILES_KEY);
   if (!isPlainObject(profiles)) {
-    return { mcps: [], skills: [] };
+    return { mcps: [], skills: [], plugins: [], installedPlugins: null };
   }
   const key = normalizeWorkspaceKey(folderOrPath);
   const entry = profiles[key];
   if (!isPlainObject(entry)) {
-    return { mcps: [], skills: [] };
+    return { mcps: [], skills: [], plugins: [], installedPlugins: null };
   }
   return {
     mcps: sanitizeIdList(entry.mcps),
-    skills: sanitizeIdList(entry.skills)
+    skills: sanitizeIdList(entry.skills),
+    plugins: sanitizeIdList(entry.plugins),
+    installedPlugins: Array.isArray(entry.installedPlugins)
+      ? sanitizeIdList(entry.installedPlugins)
+      : null
   };
 }
 
 /**
- * Actualiza el perfil guardado (IDs de MCPs y/o Skills) para un workspace en workspaceState.
+ * Actualiza el perfil guardado (IDs de MCPs, Skills y/o Plugins) para un workspace en workspaceState.
  * @param {vscode.Memento | null | undefined} workspaceState
  * @param {vscode.WorkspaceFolder | string} folderOrPath
- * @param {{ mcps?: string[], skills?: string[] }} partialProfile
- * @returns {Promise<{ changed: boolean, profile: { mcps: string[], skills: string[] } }>}
+ * @param {{ mcps?: string[], skills?: string[], plugins?: string[], installedPlugins?: string[] | null }} partialProfile
+ * @returns {Promise<{ changed: boolean, profile: { mcps: string[], skills: string[], plugins: string[], installedPlugins: string[] | null } }>}
  */
 async function setWorkspaceProfile(workspaceState, folderOrPath, partialProfile) {
   const state = workspaceState || extensionWorkspaceState;
   const current = getWorkspaceProfile(state, folderOrPath);
+  const nextInstalledPlugins =
+    partialProfile.installedPlugins === undefined
+      ? current.installedPlugins
+      : partialProfile.installedPlugins === null
+        ? null
+        : sanitizeIdList(partialProfile.installedPlugins);
+
   const nextProfile = {
     mcps: partialProfile.mcps !== undefined ? sanitizeIdList(partialProfile.mcps) : current.mcps,
     skills:
-      partialProfile.skills !== undefined ? sanitizeIdList(partialProfile.skills) : current.skills
+      partialProfile.skills !== undefined ? sanitizeIdList(partialProfile.skills) : current.skills,
+    plugins:
+      partialProfile.plugins !== undefined
+        ? sanitizeIdList(partialProfile.plugins)
+        : current.plugins,
+    installedPlugins: nextInstalledPlugins
   };
 
   const changed =
     JSON.stringify(current.mcps) !== JSON.stringify(nextProfile.mcps) ||
-    JSON.stringify(current.skills) !== JSON.stringify(nextProfile.skills);
+    JSON.stringify(current.skills) !== JSON.stringify(nextProfile.skills) ||
+    JSON.stringify(current.plugins) !== JSON.stringify(nextProfile.plugins) ||
+    JSON.stringify(current.installedPlugins) !== JSON.stringify(nextProfile.installedPlugins);
 
   if (!state || typeof state.update !== 'function') {
     return { changed, profile: nextProfile };
   }
 
   const rawProfiles = state.get(WORKSPACE_PROFILES_KEY);
-  /** @type {Record<string, { mcps: string[], skills: string[] }>} */
+  /** @type {Record<string, any>} */
   const nextProfiles = isPlainObject(rawProfiles) ? { ...rawProfiles } : {};
   const key = normalizeWorkspaceKey(folderOrPath);
 
-  if (nextProfile.mcps.length === 0 && nextProfile.skills.length === 0) {
+  if (
+    nextProfile.mcps.length === 0 &&
+    nextProfile.skills.length === 0 &&
+    nextProfile.plugins.length === 0 &&
+    nextProfile.installedPlugins === null
+  ) {
     delete nextProfiles[key];
   } else {
-    nextProfiles[key] = nextProfile;
+    /** @type {Record<string, any>} */
+    const storedEntry = {
+      mcps: nextProfile.mcps,
+      skills: nextProfile.skills
+    };
+    if (nextProfile.plugins.length > 0) {
+      storedEntry.plugins = nextProfile.plugins;
+    }
+    if (nextProfile.installedPlugins !== null) {
+      storedEntry.installedPlugins = nextProfile.installedPlugins;
+    }
+    nextProfiles[key] = storedEntry;
   }
 
   await state.update(WORKSPACE_PROFILES_KEY, nextProfiles);
@@ -265,8 +302,8 @@ async function setWorkspaceProfile(workspaceState, folderOrPath, partialProfile)
 /**
  * Devuelve las rutas globales de catálogos y configuración activa según la configuración parametrizada.
  * Si catalogDir está vacío, usa context.globalStorageUri.
- * @param {Partial<{ catalogDir: string, mcpCatalogPath: string, skillsCatalogDir: string, globalConfigDir: string, projectConfigDir: string, pathFormat: 'posix' | 'native', globalStoragePath: string }>} [overrides]
- * @returns {{ catalogDir: string, catalogPath: string, globalConfigDir: string, globalConfigPath: string, skillsCatalogDir: string, globalSkillsDir: string, globalSkillsConfigPath: string, projectConfigDir: string, pathFormat: 'posix' | 'native' }}
+ * @param {Partial<{ catalogDir: string, mcpCatalogPath: string, skillsCatalogDir: string, pluginsCatalogDir: string, globalConfigDir: string, projectConfigDir: string, pathFormat: 'posix' | 'native', globalStoragePath: string }>} [overrides]
+ * @returns {{ catalogDir: string, catalogPath: string, globalConfigDir: string, globalConfigPath: string, skillsCatalogDir: string, globalSkillsDir: string, globalSkillsConfigPath: string, pluginsCatalogDir: string, globalPluginsDir: string, globalPluginsConfigPath: string, globalAntigravityConfigPath: string, projectConfigDir: string, pathFormat: 'posix' | 'native' }}
  */
 function getGlobalPaths(overrides) {
   const settings = getExtensionSettings(overrides);
@@ -286,6 +323,9 @@ function getGlobalPaths(overrides) {
   const skillsCatalogDir = settings.skillsCatalogDir
     ? resolveFsPath(settings.skillsCatalogDir, catalogDir)
     : path.join(catalogDir, 'skills');
+  const pluginsCatalogDir = settings.pluginsCatalogDir
+    ? resolveFsPath(settings.pluginsCatalogDir, catalogDir)
+    : path.join(catalogDir, 'plugins');
 
   return {
     catalogDir,
@@ -295,6 +335,10 @@ function getGlobalPaths(overrides) {
     skillsCatalogDir,
     globalSkillsDir: path.join(globalConfigDir, 'skills'),
     globalSkillsConfigPath: path.join(globalConfigDir, 'skills.json'),
+    pluginsCatalogDir,
+    globalPluginsDir: path.join(globalConfigDir, 'plugins'),
+    globalPluginsConfigPath: path.join(globalConfigDir, 'plugins.json'),
+    globalAntigravityConfigPath: path.join(globalConfigDir, 'config.json'),
     projectConfigDir: settings.projectConfigDir,
     pathFormat: settings.pathFormat
   };
@@ -814,6 +858,515 @@ async function syncWorkspaceSkillsToGlobal(
 }
 
 /**
+ * Escribe un JSON formateado de forma atómica (archivo temporal + rename) solo si su contenido difiere.
+ * Pensado para archivos sensibles como ~/.gemini/config/config.json.
+ * @param {string} filePath
+ * @param {any} data
+ * @returns {Promise<boolean>}
+ */
+async function writeJsonAtomicIfChanged(filePath, data) {
+  const nextContent = JSON.stringify(data, null, 2) + '\n';
+  try {
+    const currentContent = await fs.readFile(filePath, 'utf8');
+    if (currentContent === nextContent) {
+      return false;
+    }
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') {
+      throw err;
+    }
+  }
+
+  const dir = path.dirname(filePath);
+  await fs.mkdir(dir, { recursive: true });
+  const tmpPath = path.join(
+    dir,
+    `.${path.basename(filePath)}.agy-quickpick.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+  );
+  try {
+    await fs.writeFile(tmpPath, nextContent, { encoding: 'utf8', mode: 0o600 });
+    await fs.rename(tmpPath, filePath);
+    return true;
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * Elimina comentarios de línea/bloque y comas finales de JSONC preservando literales de cadena.
+ * @param {string} raw
+ * @returns {string}
+ */
+function stripJsoncCommentsAndTrailingCommas(raw) {
+  const text = String(raw || '').replace(/^\uFEFF/, '');
+  let withoutComments = '';
+  let inString = false;
+  let escaped = false;
+  let i = 0;
+
+  while (i < text.length) {
+    const ch = text[i];
+    const next = text[i + 1];
+
+    if (inString) {
+      withoutComments += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      withoutComments += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < text.length && text[i] !== '\n' && text[i] !== '\r') {
+        i += 1;
+      }
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) {
+        i += 1;
+      }
+      i += 2;
+      continue;
+    }
+
+    withoutComments += ch;
+    i += 1;
+  }
+
+  // Elimina comas finales antes de } o ] fuera de strings.
+  let cleaned = '';
+  inString = false;
+  escaped = false;
+  for (let j = 0; j < withoutComments.length; j += 1) {
+    const ch = withoutComments[j];
+    if (inString) {
+      cleaned += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      cleaned += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let k = j + 1;
+      while (k < withoutComments.length && /\s/.test(withoutComments[k])) {
+        k += 1;
+      }
+      if (withoutComments[k] === '}' || withoutComments[k] === ']') {
+        continue;
+      }
+    }
+    cleaned += ch;
+  }
+
+  return cleaned;
+}
+
+/**
+ * Parsea un manifiesto plugin.json (soporta JSONC).
+ * @param {string} content
+ * @returns {{ name: string | null, displayName: string | null, description: string, disabled: boolean } | null}
+ */
+function parsePluginManifest(content) {
+  if (typeof content !== 'string') {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(stripJsoncCommentsAndTrailingCommas(content));
+    if (!isPlainObject(parsed)) {
+      return null;
+    }
+    return {
+      name: typeof parsed.name === 'string' && parsed.name.trim() ? parsed.name.trim() : null,
+      displayName:
+        typeof parsed.displayName === 'string' && parsed.displayName.trim()
+          ? parsed.displayName.trim()
+          : null,
+      description:
+        typeof parsed.description === 'string' ? parsed.description.trim() : '',
+      disabled: parsed.disabled === true
+    };
+  } catch {
+    return null;
+  }
+}
+
+const PLUGIN_MANIFEST_CANDIDATES = [
+  'plugin.json',
+  path.join('.antigravity-plugin', 'plugin.json'),
+  path.join('.gemini-plugin', 'plugin.json')
+];
+
+/**
+ * Escanea un directorio de plugins (un nivel de profundidad) buscando subcarpetas con plugin.json.
+ * @param {string} dirPath
+ * @returns {Promise<{ exists: boolean, plugins: Array<{ dirName: string, name: string, manifestName: string, description: string, defaultDisabled: boolean, pluginPath: string, manifestPath: string }> }>}
+ */
+async function listPluginsInDir(dirPath) {
+  let entries;
+  try {
+    entries = await fs.readdir(dirPath, { withFileTypes: true });
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      return { exists: false, plugins: [] };
+    }
+    throw err;
+  }
+
+  /** @type {Array<{ dirName: string, name: string, manifestName: string, description: string, defaultDisabled: boolean, pluginPath: string, manifestPath: string }>} */
+  const plugins = [];
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.')) {
+      continue;
+    }
+    const pluginPath = path.join(dirPath, entry.name);
+    let isDir = entry.isDirectory();
+    if (!isDir && entry.isSymbolicLink()) {
+      try {
+        const stats = await fs.stat(pluginPath);
+        isDir = stats.isDirectory();
+      } catch {
+        isDir = false;
+      }
+    }
+    if (!isDir) {
+      continue;
+    }
+
+    let manifestPath = null;
+    let rawManifest = null;
+    for (const relCandidate of PLUGIN_MANIFEST_CANDIDATES) {
+      const candidatePath = path.join(pluginPath, relCandidate);
+      try {
+        rawManifest = await fs.readFile(candidatePath, 'utf8');
+        manifestPath = candidatePath;
+        break;
+      } catch (err) {
+        if (err && err.code === 'ENOENT') {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    if (!manifestPath || rawManifest === null) {
+      continue;
+    }
+
+    const parsed = parsePluginManifest(rawManifest);
+    const manifestName = (parsed && parsed.name) || entry.name;
+    const displayName = (parsed && parsed.displayName) || manifestName;
+    plugins.push({
+      dirName: entry.name,
+      name: displayName,
+      manifestName,
+      description: (parsed && parsed.description) || '',
+      defaultDisabled: Boolean(parsed && parsed.disabled),
+      pluginPath,
+      manifestPath
+    });
+  }
+
+  plugins.sort((a, b) => a.dirName.localeCompare(b.dirName));
+  return { exists: true, plugins };
+}
+
+/**
+ * Determina si una ruta de entrada en plugins.json apunta al directorio del catálogo de plugins.
+ * @param {any} entryPath
+ * @param {string} pluginsCatalogDir
+ * @returns {boolean}
+ */
+function isPluginsCatalogPath(entryPath, pluginsCatalogDir) {
+  if (typeof entryPath !== 'string' || !entryPath.trim()) {
+    return false;
+  }
+  return normalizeConfigPath(entryPath) === normalizeConfigPath(pluginsCatalogDir);
+}
+
+/**
+ * Construye el siguiente objeto para ~/.gemini/config/plugins.json preservando inherits y otros entries.
+ * @param {any} existingData
+ * @param {string[]} selectedDirNames
+ * @param {string} pluginsCatalogDir
+ * @param {'posix' | 'native'} [pathFormat]
+ * @returns {Record<string, any>}
+ */
+function buildNextPluginsConfig(
+  existingData,
+  selectedDirNames,
+  pluginsCatalogDir,
+  pathFormat = DEFAULT_PATH_FORMAT
+) {
+  /** @type {Record<string, any>} */
+  const nextConfig = isPlainObject(existingData) ? { ...existingData } : {};
+  const existingEntries = Array.isArray(nextConfig.entries) ? nextConfig.entries : [];
+
+  const preservedEntries = existingEntries.filter(
+    (entry) => !(isPlainObject(entry) && isPluginsCatalogPath(entry.path, pluginsCatalogDir))
+  );
+
+  const uniqueSorted = Array.from(new Set(selectedDirNames)).sort((a, b) => a.localeCompare(b));
+  if (uniqueSorted.length > 0) {
+    preservedEntries.push({
+      path: formatConfigPath(pluginsCatalogDir, pathFormat),
+      include_only: uniqueSorted
+    });
+  }
+
+  nextConfig.entries = preservedEntries;
+  return nextConfig;
+}
+
+/**
+ * Determina si un plugin instalado en ~/.gemini/config/plugins/ está habilitado según config.json y plugin.json.
+ * @param {{ dirName: string, defaultDisabled: boolean }} plugin
+ * @param {any} antigravityConfigData
+ * @returns {boolean}
+ */
+function resolveInstalledPluginEnabled(plugin, antigravityConfigData) {
+  if (
+    isPlainObject(antigravityConfigData) &&
+    isPlainObject(antigravityConfigData.plugins) &&
+    isPlainObject(antigravityConfigData.plugins[plugin.dirName]) &&
+    typeof antigravityConfigData.plugins[plugin.dirName].enabled === 'boolean'
+  ) {
+    return antigravityConfigData.plugins[plugin.dirName].enabled;
+  }
+  return !plugin.defaultDisabled;
+}
+
+/**
+ * Construye el siguiente objeto para ~/.gemini/config/config.json actualizando únicamente
+ * plugins.<dir>.enabled para los plugins instalados descubiertos en globalPluginsDir,
+ * preservando el resto de config.json (userSettings, permisos, plugins built-in, etc.).
+ * @param {any} existingData
+ * @param {Array<{ dirName: string, defaultDisabled: boolean }>} installedPlugins
+ * @param {Set<string>} enabledDirNamesSet
+ * @returns {{ nextConfig: Record<string, any>, changed: boolean }}
+ */
+function buildNextAntigravityConfigWithPlugins(
+  existingData,
+  installedPlugins,
+  enabledDirNamesSet
+) {
+  /** @type {Record<string, any>} */
+  const nextConfig = isPlainObject(existingData) ? { ...existingData } : {};
+  const existingPluginsMap = isPlainObject(nextConfig.plugins) ? nextConfig.plugins : {};
+  /** @type {Record<string, any>} */
+  const nextPluginsMap = { ...existingPluginsMap };
+  let changed = false;
+
+  for (const plugin of installedPlugins) {
+    const desiredEnabled = enabledDirNamesSet.has(plugin.dirName);
+    const currentEffective = resolveInstalledPluginEnabled(plugin, existingData);
+    const existingEntry = isPlainObject(existingPluginsMap[plugin.dirName])
+      ? existingPluginsMap[plugin.dirName]
+      : null;
+
+    if (currentEffective === desiredEnabled && existingEntry && typeof existingEntry.enabled === 'boolean') {
+      continue;
+    }
+
+    if (currentEffective !== desiredEnabled) {
+      nextPluginsMap[plugin.dirName] = {
+        ...(existingEntry || {}),
+        enabled: desiredEnabled
+      };
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    nextConfig.plugins = nextPluginsMap;
+  }
+
+  return { nextConfig, changed };
+}
+
+/**
+ * Sincroniza los plugins seleccionados en workspaceState hacia ~/.gemini/config/plugins.json
+ * (plugins del catálogo) y, cuando el workspace haya configurado plugins instalados,
+ * hacia ~/.gemini/config/config.json (plugins del Marketplace / ~/.gemini/config/plugins/).
+ * @param {string[]} workspacePaths
+ * @param {string} globalPluginsConfigPath
+ * @param {string} globalAntigravityConfigPath
+ * @param {string} globalPluginsDir
+ * @param {string} pluginsCatalogDir
+ * @param {{ pathFormat?: 'posix' | 'native', workspaceState?: vscode.Memento | null }} [options]
+ */
+async function syncWorkspacePluginsToGlobal(
+  workspacePaths,
+  globalPluginsConfigPath,
+  globalAntigravityConfigPath,
+  globalPluginsDir,
+  pluginsCatalogDir,
+  options = {}
+) {
+  if (!Array.isArray(workspacePaths) || workspacePaths.length === 0) {
+    return {
+      synced: false,
+      written: false,
+      catalogWritten: false,
+      configWritten: false,
+      catalogPluginNames: [],
+      installedPluginNames: [],
+      pluginNames: [],
+      reason: 'no-workspace'
+    };
+  }
+
+  const pathFormat = options.pathFormat || DEFAULT_PATH_FORMAT;
+  const workspaceState = options.workspaceState || extensionWorkspaceState;
+
+  const [installedRes, catalogRes, globalPluginsJsonRes, antigravityConfigRes] = await Promise.all([
+    listPluginsInDir(globalPluginsDir),
+    listPluginsInDir(pluginsCatalogDir),
+    readJsonFile(globalPluginsConfigPath),
+    readJsonFile(globalAntigravityConfigPath)
+  ]);
+
+  const installedDirSet = new Set(installedRes.plugins.map((p) => p.dirName));
+  const catalogAvailableSet = new Set(
+    catalogRes.plugins.filter((p) => !installedDirSet.has(p.dirName)).map((p) => p.dirName)
+  );
+
+  /** @type {Set<string>} */
+  const mergedCatalogPlugins = new Set();
+  /** @type {Set<string>} */
+  const mergedInstalledPlugins = new Set();
+  let anyWorkspaceManagesInstalled = false;
+
+  for (const rawWorkspacePath of workspacePaths) {
+    const profile = getWorkspaceProfile(workspaceState, rawWorkspacePath);
+    for (const dirName of profile.plugins) {
+      if (!catalogRes.exists || catalogAvailableSet.has(dirName)) {
+        mergedCatalogPlugins.add(dirName);
+      }
+    }
+    if (Array.isArray(profile.installedPlugins)) {
+      anyWorkspaceManagesInstalled = true;
+      for (const dirName of profile.installedPlugins) {
+        if (installedDirSet.has(dirName)) {
+          mergedInstalledPlugins.add(dirName);
+        }
+      }
+    }
+  }
+
+  const sortedCatalogPlugins = Array.from(mergedCatalogPlugins).sort((a, b) => a.localeCompare(b));
+  let catalogWritten = false;
+
+  if (globalPluginsJsonRes.error) {
+    return {
+      synced: false,
+      written: false,
+      catalogWritten: false,
+      configWritten: false,
+      catalogPluginNames: [],
+      installedPluginNames: [],
+      pluginNames: [],
+      error: globalPluginsJsonRes.error,
+      invalidPath: globalPluginsConfigPath
+    };
+  }
+
+  const existingPluginsJsonData = globalPluginsJsonRes.exists ? globalPluginsJsonRes.data : null;
+  const hadCatalogEntry =
+    isPlainObject(existingPluginsJsonData) &&
+    Array.isArray(existingPluginsJsonData.entries) &&
+    existingPluginsJsonData.entries.some(
+      (entry) => isPlainObject(entry) && isPluginsCatalogPath(entry.path, pluginsCatalogDir)
+    );
+
+  if (sortedCatalogPlugins.length > 0 || hadCatalogEntry) {
+    const nextPluginsJson = buildNextPluginsConfig(
+      existingPluginsJsonData,
+      sortedCatalogPlugins,
+      pluginsCatalogDir,
+      pathFormat
+    );
+    catalogWritten = await writeJsonIfChanged(globalPluginsConfigPath, nextPluginsJson);
+  }
+
+  let configWritten = false;
+  /** @type {string[]} */
+  let activeInstalledPlugins = [];
+
+  if (anyWorkspaceManagesInstalled && installedRes.plugins.length > 0) {
+    if (antigravityConfigRes.error) {
+      return {
+        synced: false,
+        written: catalogWritten,
+        catalogWritten,
+        configWritten: false,
+        catalogPluginNames: sortedCatalogPlugins,
+        installedPluginNames: [],
+        pluginNames: sortedCatalogPlugins,
+        error: antigravityConfigRes.error,
+        invalidPath: globalAntigravityConfigPath
+      };
+    }
+
+    const existingAntigravityConfig = antigravityConfigRes.exists ? antigravityConfigRes.data : {};
+    const { nextConfig, changed } = buildNextAntigravityConfigWithPlugins(
+      existingAntigravityConfig,
+      installedRes.plugins,
+      mergedInstalledPlugins
+    );
+
+    if (changed) {
+      configWritten = await writeJsonAtomicIfChanged(globalAntigravityConfigPath, nextConfig);
+    }
+    activeInstalledPlugins = Array.from(mergedInstalledPlugins).sort((a, b) => a.localeCompare(b));
+  } else if (!antigravityConfigRes.error) {
+    activeInstalledPlugins = installedRes.plugins
+      .filter((plugin) => resolveInstalledPluginEnabled(plugin, antigravityConfigRes.data))
+      .map((plugin) => plugin.dirName);
+  }
+
+  const allActivePlugins = Array.from(
+    new Set([...activeInstalledPlugins, ...sortedCatalogPlugins])
+  ).sort((a, b) => a.localeCompare(b));
+
+  return {
+    synced: true,
+    written: catalogWritten || configWritten,
+    catalogWritten,
+    configWritten,
+    catalogPluginNames: sortedCatalogPlugins,
+    installedPluginNames: activeInstalledPlugins,
+    pluginNames: allActivePlugins
+  };
+}
+
+/**
  * Elimina un directorio recursivamente; en Windows intenta quitar atributos de solo lectura
  * (por ejemplo archivos dentro de .git/objects) antes de reintentar si falla con EPERM/EACCES.
  * @param {string} targetDir
@@ -957,32 +1510,43 @@ async function listSkillEntryNames(dirPath) {
 }
 
 /**
- * Copia de forma segura el contenido de un catálogo anterior (mcp_config.json y skills/)
+ * Copia de forma segura el contenido de un catálogo anterior (mcp_config.json, skills/ y plugins/)
  * hacia un catálogo destino solo cuando el destino está vacío, sin borrar ni sobrescribir nada existente.
  * Omite skills que ya existan en excludeSkillNames (por ejemplo en globalSkillsDir) para evitar duplicados.
- * @param {{ sourceCatalogPath: string, sourceSkillsDir: string, targetCatalogPath: string, targetSkillsDir: string, excludeSkillNames?: Set<string> | string[] }} params
- * @returns {Promise<{ migratedMcps: string[], migratedSkills: string[] }>}
+ * @param {{ sourceCatalogPath: string, sourceSkillsDir: string, sourcePluginsDir?: string, targetCatalogPath: string, targetSkillsDir: string, targetPluginsDir?: string, excludeSkillNames?: Set<string> | string[], excludePluginNames?: Set<string> | string[] }} params
+ * @returns {Promise<{ migratedMcps: string[], migratedSkills: string[], migratedPlugins: string[] }>}
  */
 async function copyCatalogIfTargetEmpty({
   sourceCatalogPath,
   sourceSkillsDir,
+  sourcePluginsDir,
   targetCatalogPath,
   targetSkillsDir,
-  excludeSkillNames
+  targetPluginsDir,
+  excludeSkillNames,
+  excludePluginNames
 }) {
   /** @type {string[]} */
   let migratedMcps = [];
   /** @type {string[]} */
   const migratedSkills = [];
+  /** @type {string[]} */
+  const migratedPlugins = [];
 
-  const normalizedExcluded = new Set();
-  if (excludeSkillNames) {
-    for (const name of excludeSkillNames) {
-      if (typeof name === 'string' && name.trim()) {
-        normalizedExcluded.add(process.platform === 'win32' ? name.toLowerCase() : name);
+  const buildExcludedSet = (names) => {
+    const result = new Set();
+    if (names) {
+      for (const name of names) {
+        if (typeof name === 'string' && name.trim()) {
+          result.add(process.platform === 'win32' ? name.toLowerCase() : name);
+        }
       }
     }
-  }
+    return result;
+  };
+
+  const normalizedExcluded = buildExcludedSet(excludeSkillNames);
+  const normalizedExcludedPlugins = buildExcludedSet(excludePluginNames);
 
   if (normalizeConfigPath(sourceCatalogPath) !== normalizeConfigPath(targetCatalogPath)) {
     const sourceMcpRes = await readJsonFile(sourceCatalogPath);
@@ -1031,29 +1595,63 @@ async function copyCatalogIfTargetEmpty({
     }
   }
 
-  return { migratedMcps, migratedSkills };
+  if (
+    sourcePluginsDir &&
+    targetPluginsDir &&
+    normalizeConfigPath(sourcePluginsDir) !== normalizeConfigPath(targetPluginsDir)
+  ) {
+    if (await pathExists(sourcePluginsDir)) {
+      const sourceEntries = await fs.readdir(sourcePluginsDir, { withFileTypes: true }).catch(() => []);
+      if (sourceEntries.length > 0) {
+        const targetExists = await pathExists(targetPluginsDir);
+        const targetEntries = targetExists
+          ? await fs.readdir(targetPluginsDir, { withFileTypes: true }).catch(() => [])
+          : [];
+        if (targetEntries.length === 0) {
+          await fs.mkdir(targetPluginsDir, { recursive: true });
+          for (const entry of sourceEntries) {
+            const compareKey = process.platform === 'win32' ? entry.name.toLowerCase() : entry.name;
+            if (normalizedExcludedPlugins.has(compareKey)) {
+              continue;
+            }
+            const srcPath = path.join(sourcePluginsDir, entry.name);
+            const destPath = path.join(targetPluginsDir, entry.name);
+            await fs.cp(srcPath, destPath, { recursive: true });
+            migratedPlugins.push(entry.name);
+          }
+          migratedPlugins.sort((a, b) => a.localeCompare(b));
+        }
+      }
+    }
+  }
+
+  return { migratedMcps, migratedSkills, migratedPlugins };
 }
 
 /**
- * Inicializa de forma segura la carpeta de skills del catálogo y el archivo catálogo maestro de MCPs.
+ * Inicializa de forma segura la carpeta de skills del catálogo, la carpeta de plugins del catálogo
+ * y el archivo catálogo maestro de MCPs.
  * Si el destino está vacío y existe un catálogo previo (por ejemplo el legado ~/agy-quickpick al usar
- * globalStorageUri por defecto), copia sus MCPs y skills automáticamente sin borrar el origen
- * y omitiendo las skills que ya existan en globalSkillsDir para evitar duplicados.
+ * globalStorageUri por defecto), copia sus MCPs, skills y plugins automáticamente sin borrar el origen
+ * y omitiendo las skills/plugins que ya existan en global para evitar duplicados.
  * Si el catálogo de MCPs no existe aún, importa los servidores existentes desde ~/.gemini/config/mcp_config.json.
  * Si el catálogo ya existe, importa únicamente los servidores nuevos del global que aún no estén en el catálogo,
  * sin sobrescribir entradas existentes ni vaciar la configuración global.
- * @param {{ catalogDir?: string, catalogPath: string, globalConfigPath: string, skillsCatalogDir: string, globalSkillsDir?: string, legacyCatalogDir?: string }} paths
- * @returns {Promise<{ catalogPath: string, skillsCatalogDir: string, createdCatalogFile: boolean, mergedCatalogFile: boolean, createdSkillsDir: boolean, importedMcpNames: string[], migratedFromLegacy: boolean, migratedMcpNames: string[], migratedSkillNames: string[], globalMcpInvalidJson: boolean, catalogMcpInvalidJson: boolean, alreadyInitialized: boolean }>}
+ * @param {{ catalogDir?: string, catalogPath: string, globalConfigPath: string, skillsCatalogDir: string, pluginsCatalogDir?: string, globalSkillsDir?: string, globalPluginsDir?: string, legacyCatalogDir?: string }} paths
+ * @returns {Promise<{ catalogPath: string, skillsCatalogDir: string, pluginsCatalogDir?: string, createdCatalogFile: boolean, mergedCatalogFile: boolean, createdSkillsDir: boolean, createdPluginsDir: boolean, importedMcpNames: string[], migratedFromLegacy: boolean, migratedMcpNames: string[], migratedSkillNames: string[], migratedPluginNames: string[], globalMcpInvalidJson: boolean, catalogMcpInvalidJson: boolean, alreadyInitialized: boolean }>}
  */
 async function initializeCatalogPaths({
   catalogDir,
   catalogPath,
   globalConfigPath,
   skillsCatalogDir,
+  pluginsCatalogDir,
   globalSkillsDir,
+  globalPluginsDir,
   legacyCatalogDir
 }) {
   let createdSkillsDir = false;
+  let createdPluginsDir = false;
   let createdCatalogFile = false;
   let mergedCatalogFile = false;
   /** @type {string[]} */
@@ -1063,6 +1661,8 @@ async function initializeCatalogPaths({
   let migratedMcpNames = [];
   /** @type {string[]} */
   let migratedSkillNames = [];
+  /** @type {string[]} */
+  let migratedPluginNames = [];
   let globalMcpInvalidJson = false;
   let catalogMcpInvalidJson = false;
 
@@ -1071,22 +1671,35 @@ async function initializeCatalogPaths({
   }
 
   const skillsDirExistedBefore = await pathExists(skillsCatalogDir);
+  const pluginsDirExistedBefore = pluginsCatalogDir ? await pathExists(pluginsCatalogDir) : true;
   const catalogFileExistedBefore = await pathExists(catalogPath);
 
   if (legacyCatalogDir && (await pathExists(legacyCatalogDir))) {
     const effectiveGlobalSkillsDir =
       globalSkillsDir || (globalConfigPath ? path.join(path.dirname(globalConfigPath), 'skills') : undefined);
-    const existingGlobalSkills = await listSkillEntryNames(effectiveGlobalSkillsDir);
+    const effectiveGlobalPluginsDir =
+      globalPluginsDir || (globalConfigPath ? path.join(path.dirname(globalConfigPath), 'plugins') : undefined);
+    const [existingGlobalSkills, existingGlobalPlugins] = await Promise.all([
+      listSkillEntryNames(effectiveGlobalSkillsDir),
+      listSkillEntryNames(effectiveGlobalPluginsDir)
+    ]);
     const legacyMigration = await copyCatalogIfTargetEmpty({
       sourceCatalogPath: path.join(legacyCatalogDir, 'mcp_config.json'),
       sourceSkillsDir: path.join(legacyCatalogDir, 'skills'),
+      sourcePluginsDir: pluginsCatalogDir ? path.join(legacyCatalogDir, 'plugins') : undefined,
       targetCatalogPath: catalogPath,
       targetSkillsDir: skillsCatalogDir,
-      excludeSkillNames: existingGlobalSkills
+      targetPluginsDir: pluginsCatalogDir,
+      excludeSkillNames: existingGlobalSkills,
+      excludePluginNames: existingGlobalPlugins
     });
     migratedMcpNames = legacyMigration.migratedMcps;
     migratedSkillNames = legacyMigration.migratedSkills;
-    migratedFromLegacy = migratedMcpNames.length > 0 || migratedSkillNames.length > 0;
+    migratedPluginNames = legacyMigration.migratedPlugins;
+    migratedFromLegacy =
+      migratedMcpNames.length > 0 ||
+      migratedSkillNames.length > 0 ||
+      migratedPluginNames.length > 0;
   }
 
   if (!(await pathExists(skillsCatalogDir))) {
@@ -1094,6 +1707,15 @@ async function initializeCatalogPaths({
     createdSkillsDir = true;
   } else if (!skillsDirExistedBefore) {
     createdSkillsDir = true;
+  }
+
+  if (pluginsCatalogDir) {
+    if (!(await pathExists(pluginsCatalogDir))) {
+      await fs.mkdir(pluginsCatalogDir, { recursive: true });
+      createdPluginsDir = true;
+    } else if (!pluginsDirExistedBefore) {
+      createdPluginsDir = true;
+    }
   }
 
   const globalRes = await readJsonFile(globalConfigPath);
@@ -1144,24 +1766,30 @@ async function initializeCatalogPaths({
   return {
     catalogPath,
     skillsCatalogDir,
+    pluginsCatalogDir,
     createdCatalogFile,
     mergedCatalogFile,
     createdSkillsDir,
+    createdPluginsDir,
     importedMcpNames,
     migratedFromLegacy,
     migratedMcpNames,
     migratedSkillNames,
+    migratedPluginNames,
     globalMcpInvalidJson,
     catalogMcpInvalidJson,
     alreadyInitialized:
-      !createdCatalogFile && !mergedCatalogFile && !createdSkillsDir && !migratedFromLegacy
+      !createdCatalogFile &&
+      !mergedCatalogFile &&
+      !createdSkillsDir &&
+      !createdPluginsDir &&
+      !migratedFromLegacy
   };
 }
 
 /**
  * Sincroniza el perfil guardado en workspaceState para los workspaces abiertos hacia ~/.gemini/config/.
  * @param {{ notify?: boolean, skipMcpSync?: boolean }} [options]
- * @returns {Promise<{ mcpResult: Awaited<ReturnType<typeof syncWorkspaceMcpsToGlobal>>, skillsResult: Awaited<ReturnType<typeof syncWorkspaceSkillsToGlobal>> } | undefined>}
  */
 async function syncCurrentWorkspace(options = {}) {
   const { notify = false, skipMcpSync = false } = options;
@@ -1178,14 +1806,26 @@ async function syncCurrentWorkspace(options = {}) {
     globalConfigPath,
     globalSkillsConfigPath,
     skillsCatalogDir,
+    globalPluginsDir,
+    pluginsCatalogDir,
+    globalPluginsConfigPath,
+    globalAntigravityConfigPath,
     pathFormat
   } = getGlobalPaths();
   const syncOptions = { pathFormat, workspaceState: extensionWorkspaceState };
-  const [mcpResult, skillsResult] = await Promise.all([
+  const [mcpResult, skillsResult, pluginsResult] = await Promise.all([
     skipMcpSync
       ? Promise.resolve({ synced: false, serverNames: [], reason: 'initial-import-preserved' })
       : syncWorkspaceMcpsToGlobal(workspacePaths, catalogPath, globalConfigPath, syncOptions),
-    syncWorkspaceSkillsToGlobal(workspacePaths, globalSkillsConfigPath, skillsCatalogDir, syncOptions)
+    syncWorkspaceSkillsToGlobal(workspacePaths, globalSkillsConfigPath, skillsCatalogDir, syncOptions),
+    syncWorkspacePluginsToGlobal(
+      workspacePaths,
+      globalPluginsConfigPath,
+      globalAntigravityConfigPath,
+      globalPluginsDir,
+      pluginsCatalogDir,
+      syncOptions
+    )
   ]);
 
   if (mcpResult.error) {
@@ -1201,26 +1841,22 @@ async function syncCurrentWorkspace(options = {}) {
       )
     );
   }
-
-  if ((mcpResult.synced && mcpResult.written) || (skillsResult.synced && skillsResult.written)) {
-    if (notify && !mcpResult.error && !skillsResult.error) {
-      const mcpSummary =
-        mcpResult.serverNames.length === 0
-          ? t('0 MCPs')
-          : t('{0} MCPs ({1})', mcpResult.serverNames.length, mcpResult.serverNames.join(', '));
-      const skillsSummary =
-        skillsResult.skillNames.length === 0
-          ? t('0 skills')
-          : t('{0} skills ({1})', skillsResult.skillNames.length, skillsResult.skillNames.join(', '));
-      vscode.window.showInformationMessage(
-        t('Synced with global · {0} · {1}.', mcpSummary, skillsSummary)
-      );
-    }
-    await reloadIdeWindow();
-    return { mcpResult, skillsResult };
+  if (pluginsResult.error) {
+    vscode.window.showWarningMessage(
+      t(
+        'Could not sync Plugins to global because {0} contains invalid JSON.',
+        pluginsResult.invalidPath
+      )
+    );
   }
 
-  if (notify && !mcpResult.error && !skillsResult.error) {
+  const anyWritten =
+    (mcpResult.synced && mcpResult.written) ||
+    (skillsResult.synced && skillsResult.written) ||
+    (pluginsResult.synced && pluginsResult.written);
+  const hasErrors = Boolean(mcpResult.error || skillsResult.error || pluginsResult.error);
+
+  const buildSummaryParts = () => {
     const mcpSummary =
       mcpResult.serverNames.length === 0
         ? t('0 MCPs')
@@ -1229,12 +1865,32 @@ async function syncCurrentWorkspace(options = {}) {
       skillsResult.skillNames.length === 0
         ? t('0 skills')
         : t('{0} skills ({1})', skillsResult.skillNames.length, skillsResult.skillNames.join(', '));
+    const pluginsSummary =
+      pluginsResult.pluginNames.length === 0
+        ? t('0 plugins')
+        : t('{0} plugins ({1})', pluginsResult.pluginNames.length, pluginsResult.pluginNames.join(', '));
+    return { mcpSummary, skillsSummary, pluginsSummary };
+  };
+
+  if (anyWritten) {
+    if (notify && !hasErrors) {
+      const { mcpSummary, skillsSummary, pluginsSummary } = buildSummaryParts();
+      vscode.window.showInformationMessage(
+        t('Synced with global · {0} · {1} · {2}.', mcpSummary, skillsSummary, pluginsSummary)
+      );
+    }
+    await reloadIdeWindow();
+    return { mcpResult, skillsResult, pluginsResult };
+  }
+
+  if (notify && !hasErrors) {
+    const { mcpSummary, skillsSummary, pluginsSummary } = buildSummaryParts();
     vscode.window.showInformationMessage(
-      t('Already in sync · {0} · {1}.', mcpSummary, skillsSummary)
+      t('Already in sync · {0} · {1} · {2}.', mcpSummary, skillsSummary, pluginsSummary)
     );
   }
 
-  return { mcpResult, skillsResult };
+  return { mcpResult, skillsResult, pluginsResult };
 }
 
 /**
@@ -1408,6 +2064,172 @@ async function saveSkillsSelection(
 }
 
 /**
+ * Carga el estado de plugins combinando los instalados en ~/.gemini/config/plugins/ (Marketplace / globales)
+ * y los del catálogo externo (<catalogDir>/plugins/).
+ * Si un dirName existe en ambos, el instalado tiene prioridad.
+ * @param {vscode.WorkspaceFolder} folder
+ * @param {string} globalPluginsDir
+ * @param {string} pluginsCatalogDir
+ * @param {string} globalAntigravityConfigPath
+ * @param {vscode.Memento | null} [workspaceState]
+ */
+async function loadPluginsState(
+  folder,
+  globalPluginsDir,
+  pluginsCatalogDir,
+  globalAntigravityConfigPath,
+  workspaceState = extensionWorkspaceState
+) {
+  const [installedRes, catalogRes, antigravityConfigRes] = await Promise.all([
+    listPluginsInDir(globalPluginsDir),
+    listPluginsInDir(pluginsCatalogDir),
+    readJsonFile(globalAntigravityConfigPath)
+  ]);
+
+  const profile = getWorkspaceProfile(workspaceState, folder);
+  const activeCatalogSet = new Set(profile.plugins);
+  const managedInstalledSet = Array.isArray(profile.installedPlugins)
+    ? new Set(profile.installedPlugins)
+    : null;
+  const antigravityConfigData =
+    antigravityConfigRes.exists && !antigravityConfigRes.error ? antigravityConfigRes.data : null;
+
+  const pluginOpenManifestButton = {
+    iconPath: new vscode.ThemeIcon('go-to-file'),
+    tooltip: t('Open plugin.json'),
+    agyAction: 'open-plugin-manifest'
+  };
+  const pluginOpenFolderButton = {
+    iconPath: new vscode.ThemeIcon('folder-opened'),
+    tooltip: t('Open plugin folder'),
+    agyAction: 'open-plugin-folder'
+  };
+
+  const showSkillDescriptions = Boolean(
+    vscode.workspace.getConfiguration(CONFIG_SECTION).get('showSkillDescriptions', false)
+  );
+
+  const installedDirSet = new Set(installedRes.plugins.map((p) => p.dirName));
+  /** @type {Array<{ plugin: any, source: 'installed' | 'catalog', picked: boolean }>} */
+  const combined = [];
+
+  for (const plugin of installedRes.plugins) {
+    const picked = managedInstalledSet
+      ? managedInstalledSet.has(plugin.dirName)
+      : resolveInstalledPluginEnabled(plugin, antigravityConfigData);
+    combined.push({ plugin, source: 'installed', picked });
+  }
+
+  for (const plugin of catalogRes.plugins) {
+    if (installedDirSet.has(plugin.dirName)) {
+      continue;
+    }
+    combined.push({
+      plugin,
+      source: 'catalog',
+      picked: activeCatalogSet.has(plugin.dirName)
+    });
+  }
+
+  combined.sort((a, b) => a.plugin.name.localeCompare(b.plugin.name));
+
+  const items = combined.map(({ plugin, source, picked }) => {
+    const sourceTag = source === 'installed' ? t('installed') : t('catalog');
+    const descParts = [sourceTag];
+    if (plugin.name !== plugin.dirName) {
+      descParts.push(plugin.dirName);
+    }
+    if (plugin.description) {
+      descParts.push(plugin.description);
+    }
+    const fullDescription = descParts.join(' · ');
+    const compactDescription = sourceTag;
+
+    return {
+      label: `$(extensions) ${plugin.name}`,
+      description: showSkillDescriptions ? fullDescription : compactDescription,
+      picked,
+      buttons: [pluginOpenManifestButton, pluginOpenFolderButton],
+      agyType: 'plugin',
+      agyId: plugin.dirName,
+      agyPluginSource: source,
+      agyDescription: fullDescription,
+      agyCompactDescription: compactDescription,
+      agyPluginDir: plugin.pluginPath,
+      agyManifestPath: plugin.manifestPath
+    };
+  });
+
+  return {
+    ok: true,
+    installedPlugins: installedRes.plugins,
+    catalogPlugins: catalogRes.plugins.filter((p) => !installedDirSet.has(p.dirName)),
+    items
+  };
+}
+
+/**
+ * Guarda la selección de plugins (instalados y del catálogo) en workspaceState y los sincroniza al global.
+ * @param {vscode.WorkspaceFolder} folder
+ * @param {string[]} selectedInstalledDirNames
+ * @param {string[]} selectedCatalogDirNames
+ * @param {boolean} hasInstalledPlugins
+ * @param {string} globalPluginsConfigPath
+ * @param {string} globalAntigravityConfigPath
+ * @param {string} globalPluginsDir
+ * @param {string} pluginsCatalogDir
+ * @param {{ pathFormat?: 'posix' | 'native', workspaceState?: vscode.Memento | null }} [options]
+ */
+async function savePluginsSelection(
+  folder,
+  selectedInstalledDirNames,
+  selectedCatalogDirNames,
+  hasInstalledPlugins,
+  globalPluginsConfigPath,
+  globalAntigravityConfigPath,
+  globalPluginsDir,
+  pluginsCatalogDir,
+  options = {}
+) {
+  const pathFormat = options.pathFormat || DEFAULT_PATH_FORMAT;
+  const workspaceState = options.workspaceState || extensionWorkspaceState;
+  /** @type {{ plugins: string[], installedPlugins?: string[] }} */
+  const partialProfile = {
+    plugins: selectedCatalogDirNames
+  };
+  if (hasInstalledPlugins) {
+    partialProfile.installedPlugins = selectedInstalledDirNames;
+  }
+
+  const { changed: profileChanged } = await setWorkspaceProfile(
+    workspaceState,
+    folder,
+    partialProfile
+  );
+
+  const syncPaths = getOpenWorkspacePaths(folder);
+  const syncResult = await syncWorkspacePluginsToGlobal(
+    syncPaths,
+    globalPluginsConfigPath,
+    globalAntigravityConfigPath,
+    globalPluginsDir,
+    pluginsCatalogDir,
+    { pathFormat, workspaceState }
+  );
+
+  return { profileChanged, syncResult };
+}
+
+/**
+ * Abre plugin.json de un plugin en el editor.
+ * @param {string} manifestPath
+ */
+async function openPluginManifest(manifestPath) {
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(manifestPath));
+  await vscode.window.showTextDocument(doc);
+}
+
+/**
  * Abre mcp_config.json en el editor y posiciona el cursor en el servidor indicado.
  * @param {string} catalogPath
  * @param {string} mcpName
@@ -1462,7 +2284,9 @@ function showMultiQuickPickWithButtons(items, options) {
     qp.matchOnDescription = Boolean(options.matchOnDescription);
     qp.matchOnDetail = Boolean(options.matchOnDetail);
 
-    const hasSkills = items.some((item) => item.agyType === 'skill');
+    const hasDescribableItems = items.some(
+      (item) => item.agyType === 'skill' || item.agyType === 'plugin'
+    );
     let showSkillDescriptions = Boolean(
       vscode.workspace.getConfiguration(CONFIG_SECTION).get('showSkillDescriptions', false)
     );
@@ -1474,14 +2298,14 @@ function showMultiQuickPickWithButtons(items, options) {
     };
 
     const buildHeaderButtons = () => {
-      if (!hasSkills) {
+      if (!hasDescribableItems) {
         return [openCatalogBtn];
       }
       const toggleDescBtn = {
         iconPath: new vscode.ThemeIcon(showSkillDescriptions ? 'eye-closed' : 'eye'),
         tooltip: showSkillDescriptions
-          ? t('Hide skill descriptions')
-          : t('Show skill descriptions'),
+          ? t('Hide descriptions')
+          : t('Show descriptions'),
         agyHeaderAction: 'toggle-descriptions'
       };
       return [toggleDescBtn, openCatalogBtn];
@@ -1499,14 +2323,16 @@ function showMultiQuickPickWithButtons(items, options) {
       isRefreshingItems = true;
       try {
         const nextItems = items.map((item) => {
-          if (item.agyType !== 'skill') {
+          if (item.agyType !== 'skill' && item.agyType !== 'plugin') {
             return item;
           }
           const hiddenMatch =
             !showSkillDescriptions && matchesDescriptionQuery(item.agyDescription, query);
           return {
             ...item,
-            description: showSkillDescriptions ? item.agyDescription || undefined : undefined,
+            description: showSkillDescriptions
+              ? item.agyDescription || undefined
+              : item.agyCompactDescription || undefined,
             alwaysShow: hiddenMatch
           };
         });
@@ -1543,11 +2369,11 @@ function showMultiQuickPickWithButtons(items, options) {
     });
 
     qp.onDidChangeValue((value) => {
-      if (showSkillDescriptions || !hasSkills) {
+      if (showSkillDescriptions || !hasDescribableItems) {
         return;
       }
       const needsUpdate = items.some((item) => {
-        if (item.agyType !== 'skill') {
+        if (item.agyType !== 'skill' && item.agyType !== 'plugin') {
           return false;
         }
         const shouldShow = matchesDescriptionQuery(item.agyDescription, value);
@@ -1599,6 +2425,10 @@ function showMultiQuickPickWithButtons(items, options) {
         await openSkillFile(item.agySkillDir);
       } else if (action === 'open-skill-folder' && item.agySkillDir) {
         await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(item.agySkillDir));
+      } else if (action === 'open-plugin-manifest' && item.agyManifestPath) {
+        await openPluginManifest(item.agyManifestPath);
+      } else if (action === 'open-plugin-folder' && item.agyPluginDir) {
+        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(item.agyPluginDir));
       }
     });
 
@@ -1779,11 +2609,113 @@ async function selectSkills() {
 }
 
 /**
- * Comando unificado: selecciona MCPs y Skills en un solo QuickPick con separadores.
+ * Comando: selecciona plugins activos (instalados del Marketplace y del catálogo externo),
+ * guarda el perfil en workspaceState y los sincroniza a config.json y plugins.json.
+ */
+async function selectPlugins() {
+  const folder = await resolveWorkspaceFolder(t('Choose the workspace to configure Plugins'));
+  if (!folder) {
+    return;
+  }
+
+  const {
+    globalPluginsDir,
+    pluginsCatalogDir,
+    globalPluginsConfigPath,
+    globalAntigravityConfigPath,
+    pathFormat
+  } = getGlobalPaths();
+  const pluginsState = await loadPluginsState(
+    folder,
+    globalPluginsDir,
+    pluginsCatalogDir,
+    globalAntigravityConfigPath
+  );
+
+  if (pluginsState.items.length === 0) {
+    vscode.window.showInformationMessage(
+      t('No plugins found in {0} or {1}.', globalPluginsDir, pluginsCatalogDir)
+    );
+    return;
+  }
+
+  const selected = await showMultiQuickPickWithButtons(pluginsState.items, {
+    matchOnDescription: true,
+    matchOnDetail: true,
+    title: t('Agy QuickPick: Select Active Plugins'),
+    placeHolder: t('Select active plugins')
+  });
+
+  if (selected === undefined) {
+    return;
+  }
+
+  const selectedInstalled = selected
+    .filter((item) => item.agyPluginSource === 'installed')
+    .map((item) => item.agyId);
+  const selectedCatalog = selected
+    .filter((item) => item.agyPluginSource === 'catalog')
+    .map((item) => item.agyId);
+  const allSelectedIds = [...selectedInstalled, ...selectedCatalog].sort((a, b) =>
+    a.localeCompare(b)
+  );
+
+  const { syncResult } = await savePluginsSelection(
+    folder,
+    selectedInstalled,
+    selectedCatalog,
+    pluginsState.installedPlugins.length > 0,
+    globalPluginsConfigPath,
+    globalAntigravityConfigPath,
+    globalPluginsDir,
+    pluginsCatalogDir,
+    { pathFormat }
+  );
+
+  if (syncResult.error) {
+    vscode.window.showWarningMessage(
+      t(
+        'Workspace profile saved, but global sync failed due to invalid JSON in {0}.',
+        syncResult.invalidPath
+      )
+    );
+    if (syncResult.written) {
+      await reloadIdeWindow();
+    }
+    return;
+  }
+
+  if (syncResult.written) {
+    const summary =
+      allSelectedIds.length === 0
+        ? t('0 plugins')
+        : t('{0} plugins ({1})', allSelectedIds.length, allSelectedIds.join(', '));
+    vscode.window.showInformationMessage(t('Active for this workspace: {0}.', summary));
+    await reloadIdeWindow();
+    return;
+  }
+
+  if (allSelectedIds.length === 0) {
+    vscode.window.showInformationMessage(
+      t('Workspace profile saved; no plugins were active (no changes).')
+    );
+  } else {
+    vscode.window.showInformationMessage(
+      t(
+        'Workspace profile saved; global plugins configuration was already up to date ({0} active plugins): {1}.',
+        allSelectedIds.length,
+        allSelectedIds.join(', ')
+      )
+    );
+  }
+}
+
+/**
+ * Comando unificado: selecciona MCPs, Skills y Plugins en un solo QuickPick con separadores.
  */
 async function selectContext() {
   const folder = await resolveWorkspaceFolder(
-    t('Choose the workspace to configure MCPs and Skills')
+    t('Choose the workspace to configure MCPs, Skills and Plugins')
   );
   if (!folder) {
     return;
@@ -1794,19 +2726,30 @@ async function selectContext() {
     globalConfigPath,
     skillsCatalogDir,
     globalSkillsConfigPath,
+    globalPluginsDir,
+    pluginsCatalogDir,
+    globalPluginsConfigPath,
+    globalAntigravityConfigPath,
     pathFormat
   } = getGlobalPaths();
-  const [mcpState, skillsState] = await Promise.all([
+  const [mcpState, skillsState, pluginsState] = await Promise.all([
     loadMcpState(folder, catalogPath),
-    loadSkillsState(folder, skillsCatalogDir)
+    loadSkillsState(folder, skillsCatalogDir),
+    loadPluginsState(folder, globalPluginsDir, pluginsCatalogDir, globalAntigravityConfigPath)
   ]);
 
   const hasMcps = mcpState.ok && mcpState.items.length > 0;
   const hasSkills = skillsState.ok && skillsState.items.length > 0;
+  const hasPlugins = pluginsState.ok && pluginsState.items.length > 0;
 
-  if (!hasMcps && !hasSkills) {
+  if (!hasMcps && !hasSkills && !hasPlugins) {
     vscode.window.showWarningMessage(
-      t('No MCPs found in {0} and no skills found in {1}.', catalogPath, skillsCatalogDir)
+      t(
+        'No MCPs, skills or plugins found ({0} · {1} · {2}).',
+        catalogPath,
+        skillsCatalogDir,
+        pluginsCatalogDir
+      )
     );
     return;
   }
@@ -1814,7 +2757,12 @@ async function selectContext() {
   const sectionOrder = vscode.workspace
     .getConfiguration(CONFIG_SECTION)
     .get('sectionOrder', 'mcpsFirst');
-  const orderedSections = sectionOrder === 'skillsFirst' ? ['skills', 'mcps'] : ['mcps', 'skills'];
+  const orderedSections =
+    sectionOrder === 'skillsFirst'
+      ? ['skills', 'mcps', 'plugins']
+      : sectionOrder === 'pluginsFirst'
+        ? ['plugins', 'mcps', 'skills']
+        : ['mcps', 'skills', 'plugins'];
 
   /** @type {any[]} */
   const combinedItems = [];
@@ -1831,14 +2779,20 @@ async function selectContext() {
         kind: vscode.QuickPickItemKind.Separator
       });
       combinedItems.push(...skillsState.items);
+    } else if (section === 'plugins' && hasPlugins) {
+      combinedItems.push({
+        label: 'Plugins',
+        kind: vscode.QuickPickItemKind.Separator
+      });
+      combinedItems.push(...pluginsState.items);
     }
   }
 
   const selected = await showMultiQuickPickWithButtons(combinedItems, {
     matchOnDescription: true,
     matchOnDetail: true,
-    title: t('Agy QuickPick: Select Active MCPs and Skills'),
-    placeHolder: t('Select active MCPs and Skills')
+    title: t('Agy QuickPick: Select Active MCPs, Skills and Plugins'),
+    placeHolder: t('Select active MCPs, Skills and Plugins')
   });
 
   if (selected === undefined) {
@@ -1849,6 +2803,13 @@ async function selectContext() {
   const selectedSkills = selected
     .filter((item) => item.agyType === 'skill')
     .map((item) => item.agyId);
+  const selectedInstalledPlugins = selected
+    .filter((item) => item.agyType === 'plugin' && item.agyPluginSource === 'installed')
+    .map((item) => item.agyId);
+  const selectedCatalogPlugins = selected
+    .filter((item) => item.agyType === 'plugin' && item.agyPluginSource === 'catalog')
+    .map((item) => item.agyId);
+  const totalSelectedPlugins = selectedInstalledPlugins.length + selectedCatalogPlugins.length;
 
   let shouldReload = false;
   /** @type {string[]} */
@@ -1887,6 +2848,26 @@ async function selectContext() {
     }
   }
 
+  if (hasPlugins) {
+    const { syncResult } = await savePluginsSelection(
+      folder,
+      selectedInstalledPlugins,
+      selectedCatalogPlugins,
+      pluginsState.installedPlugins.length > 0,
+      globalPluginsConfigPath,
+      globalAntigravityConfigPath,
+      globalPluginsDir,
+      pluginsCatalogDir,
+      saveOptions
+    );
+    if (syncResult.error) {
+      syncErrorPaths.push(syncResult.invalidPath);
+    }
+    if (syncResult.written) {
+      shouldReload = true;
+    }
+  }
+
   if (syncErrorPaths.length > 0) {
     vscode.window.showWarningMessage(
       t(
@@ -1906,6 +2887,9 @@ async function selectContext() {
   }
   if (hasSkills) {
     parts.push(t('{0} skills', selectedSkills.length));
+  }
+  if (hasPlugins) {
+    parts.push(t('{0} plugins', totalSelectedPlugins));
   }
 
   if (shouldReload) {
@@ -2369,17 +3353,26 @@ function openDirectoryInOs(dirPath) {
 
 /**
  * Comando: abre la carpeta del catálogo en el explorador de archivos del sistema,
- * asegurando primero que el directorio y los catálogos (mcp_config.json y skills/) estén inicializados.
+ * asegurando primero que el directorio y los catálogos (mcp_config.json, skills/ y plugins/) estén inicializados.
  */
 async function openCatalogFolder() {
-  const { catalogDir, catalogPath, globalConfigPath, skillsCatalogDir, globalSkillsDir } =
-    getGlobalPaths();
+  const {
+    catalogDir,
+    catalogPath,
+    globalConfigPath,
+    skillsCatalogDir,
+    pluginsCatalogDir,
+    globalSkillsDir,
+    globalPluginsDir
+  } = getGlobalPaths();
   await initializeCatalogPaths({
     catalogDir,
     catalogPath,
     globalConfigPath,
     skillsCatalogDir,
+    pluginsCatalogDir,
     globalSkillsDir,
+    globalPluginsDir,
     legacyCatalogDir: getLegacyCatalogDirIfApplicable()
   });
   const opened = await openDirectoryInOs(catalogDir);
@@ -2400,7 +3393,9 @@ async function runInitializeCatalog(options = {}) {
     catalogPath,
     globalConfigPath,
     skillsCatalogDir,
+    pluginsCatalogDir,
     globalSkillsDir,
+    globalPluginsDir,
     pathFormat
   } = getGlobalPaths();
   const result = await initializeCatalogPaths({
@@ -2408,11 +3403,13 @@ async function runInitializeCatalog(options = {}) {
     catalogPath,
     globalConfigPath,
     skillsCatalogDir,
+    pluginsCatalogDir,
     globalSkillsDir,
+    globalPluginsDir,
     legacyCatalogDir: getLegacyCatalogDirIfApplicable()
   });
 
-  const selectActionLabel = t('Select Active MCPs and Skills');
+  const selectActionLabel = t('Select Active MCPs, Skills and Plugins');
   const moveSkillsActionLabel = t('Move Skills to Catalog');
   const openCatalogActionLabel = t('Open Catalog Folder');
 
@@ -2496,6 +3493,11 @@ async function runInitializeCatalog(options = {}) {
       t('created the skills folder at {0}', formatConfigPath(skillsCatalogDir, pathFormat))
     );
   }
+  if (result.createdPluginsDir && result.migratedPluginNames.length === 0 && pluginsCatalogDir) {
+    details.push(
+      t('created the plugins folder at {0}', formatConfigPath(pluginsCatalogDir, pathFormat))
+    );
+  }
 
   if (result.globalMcpInvalidJson) {
     if (result.createdCatalogFile) {
@@ -2524,7 +3526,7 @@ async function runInitializeCatalog(options = {}) {
   }
 
   const message =
-    result.createdCatalogFile || result.createdSkillsDir
+    result.createdCatalogFile || result.createdSkillsDir || result.createdPluginsDir
       ? t('Agy QuickPick initialized: {0}.', details.join(t(' and ')))
       : t('Agy QuickPick catalog updated: {0}.', details.join(t(' and ')));
   if (interactive) {
@@ -2574,6 +3576,10 @@ function activate(context) {
     'agy-quickpick.selectSkills',
     selectSkills
   );
+  const selectPluginsDisposable = vscode.commands.registerCommand(
+    'agy-quickpick.selectPlugins',
+    selectPlugins
+  );
   const manageGlobalSkillsDisposable = vscode.commands.registerCommand(
     'agy-quickpick.manageGlobalSkills',
     manageGlobalSkills
@@ -2597,7 +3603,8 @@ function activate(context) {
     lastCatalogPaths = {
       catalogDir: initialPaths.catalogDir,
       catalogPath: initialPaths.catalogPath,
-      skillsCatalogDir: initialPaths.skillsCatalogDir
+      skillsCatalogDir: initialPaths.skillsCatalogDir,
+      pluginsCatalogDir: initialPaths.pluginsCatalogDir
     };
   } catch {
     lastCatalogPaths = null;
@@ -2623,7 +3630,8 @@ function activate(context) {
         const catalogPathChanged =
           event.affectsConfiguration(`${CONFIG_SECTION}.catalogDir`) ||
           event.affectsConfiguration(`${CONFIG_SECTION}.mcpCatalogPath`) ||
-          event.affectsConfiguration(`${CONFIG_SECTION}.skillsCatalogDir`);
+          event.affectsConfiguration(`${CONFIG_SECTION}.skillsCatalogDir`) ||
+          event.affectsConfiguration(`${CONFIG_SECTION}.pluginsCatalogDir`);
         const syncRelevantChanged =
           catalogPathChanged ||
           event.affectsConfiguration(`${CONFIG_SECTION}.globalConfigDir`) ||
@@ -2637,20 +3645,27 @@ function activate(context) {
         if (catalogPathChanged) {
           const nextPaths = getGlobalPaths();
           if (lastCatalogPaths) {
-            const existingGlobalSkills = await listSkillEntryNames(nextPaths.globalSkillsDir);
+            const [existingGlobalSkills, existingGlobalPlugins] = await Promise.all([
+              listSkillEntryNames(nextPaths.globalSkillsDir),
+              listSkillEntryNames(nextPaths.globalPluginsDir)
+            ]);
             await copyCatalogIfTargetEmpty({
               sourceCatalogPath: lastCatalogPaths.catalogPath,
               sourceSkillsDir: lastCatalogPaths.skillsCatalogDir,
+              sourcePluginsDir: lastCatalogPaths.pluginsCatalogDir,
               targetCatalogPath: nextPaths.catalogPath,
               targetSkillsDir: nextPaths.skillsCatalogDir,
-              excludeSkillNames: existingGlobalSkills
+              targetPluginsDir: nextPaths.pluginsCatalogDir,
+              excludeSkillNames: existingGlobalSkills,
+              excludePluginNames: existingGlobalPlugins
             });
           }
           await runInitializeCatalog({ interactive: false });
           lastCatalogPaths = {
             catalogDir: nextPaths.catalogDir,
             catalogPath: nextPaths.catalogPath,
-            skillsCatalogDir: nextPaths.skillsCatalogDir
+            skillsCatalogDir: nextPaths.skillsCatalogDir,
+            pluginsCatalogDir: nextPaths.pluginsCatalogDir
           };
         }
 
@@ -2665,6 +3680,7 @@ function activate(context) {
     selectContextDisposable,
     selectMcpsDisposable,
     selectSkillsDisposable,
+    selectPluginsDisposable,
     manageGlobalSkillsDisposable,
     manageWorkspaceSkillsDisposable,
     syncDisposable,
@@ -2707,6 +3723,15 @@ module.exports = {
   openCatalogFolder,
   applyWorkspacePath,
   writeJsonIfChanged,
+  writeJsonAtomicIfChanged,
+  stripJsoncCommentsAndTrailingCommas,
+  parsePluginManifest,
+  listPluginsInDir,
+  isPluginsCatalogPath,
+  buildNextPluginsConfig,
+  resolveInstalledPluginEnabled,
+  buildNextAntigravityConfigWithPlugins,
+  syncWorkspacePluginsToGlobal,
   syncWorkspaceMcpsToGlobal,
   syncWorkspaceSkillsToGlobal,
   parseSkillFrontmatter,
