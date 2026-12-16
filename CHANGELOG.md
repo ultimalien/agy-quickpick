@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.1](https://github.com/ultimalien/agy-quickpick/compare/v2.2.0...v2.2.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* prevent duplicate skills during catalog migration and moves ([4b3a2a5](https://github.com/ultimalien/agy-quickpick/commit/4b3a2a5b939396e605ee67e21e04fd8e94280335))
+
 ## [2.2.0](https://github.com/ultimalien/agy-quickpick/compare/v2.1.0...v2.2.0) (2026-12-12)
 
 
