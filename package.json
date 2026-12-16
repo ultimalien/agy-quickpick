@@ -2,7 +2,7 @@
   "name": "agy-quickpick",
   "displayName": "Agy QuickPick",
   "description": "Keep your full catalog of Antigravity MCP servers and Skills ready, and pick only the ones you want active per project from a single QuickPick—so heavy MCPs you rarely need don't bloat your agent's context.",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "publisher": "ultimalien",
   "license": "MIT",
   "repository": {
