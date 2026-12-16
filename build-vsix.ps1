@@ -130,6 +130,14 @@ try {
         @{ Source = (Join-Path $root 'README.md'); Target = 'extension/README.md' }
     )
 
+    $srcDir = Join-Path $root 'src'
+    if (Test-Path $srcDir) {
+        foreach ($srcFile in Get-ChildItem -Path $srcDir -Filter '*.js' -File -Recurse) {
+            $relSrcPath = $srcFile.FullName.Substring($root.Length + 1) -replace '\\', '/'
+            $files += @{ Source = $srcFile.FullName; Target = "extension/$relSrcPath" }
+        }
+    }
+
     if ($hasIcon) {
         $files += @{ Source = (Join-Path $root $iconRel); Target = "extension/$iconRel" }
     }
