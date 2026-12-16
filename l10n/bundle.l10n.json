@@ -50,6 +50,7 @@
   "Choose the workspace to move skills": "Choose the workspace to move skills",
   "workspace (local to project)": "workspace (local to project)",
   "Skipped duplicate skills present in both workspace and catalog: {0}. Resolve them manually to avoid overwrites.": "Skipped duplicate skills present in both workspace and catalog: {0}. Resolve them manually to avoid overwrites.",
+  "Skipped workspace skills that already exist in global: {0}. Resolve them manually to avoid duplicates.": "Skipped workspace skills that already exist in global: {0}. Resolve them manually to avoid duplicates.",
   "Agy QuickPick: Move Skills Between Workspace and Catalog": "Agy QuickPick: Move Skills Between Workspace and Catalog",
   "Checked = workspace · Unchecked = catalog": "Checked = workspace · Unchecked = catalog",
   "Select Active MCPs and Skills": "Select Active MCPs and Skills",

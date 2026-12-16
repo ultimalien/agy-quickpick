@@ -814,19 +814,67 @@ async function syncWorkspaceSkillsToGlobal(
 }
 
 /**
- * Mueve una carpeta de skill entre directorios (con fallback copy+rm si cambia de volumen).
+ * Elimina un directorio recursivamente; en Windows intenta quitar atributos de solo lectura
+ * (por ejemplo archivos dentro de .git/objects) antes de reintentar si falla con EPERM/EACCES.
+ * @param {string} targetDir
+ * @returns {Promise<void>}
+ */
+async function removeDirectorySafely(targetDir) {
+  try {
+    await fs.rm(targetDir, { recursive: true, force: true });
+  } catch (err) {
+    if (!err || (err.code !== 'EPERM' && err.code !== 'EACCES')) {
+      throw err;
+    }
+    const makeWritable = async (currentPath) => {
+      try {
+        const stats = await fs.lstat(currentPath);
+        if (stats.isSymbolicLink()) {
+          return;
+        }
+        if (stats.isDirectory()) {
+          await fs.chmod(currentPath, 0o777).catch(() => {});
+          const children = await fs.readdir(currentPath).catch(() => []);
+          for (const child of children) {
+            await makeWritable(path.join(currentPath, child));
+          }
+        } else {
+          await fs.chmod(currentPath, 0o666).catch(() => {});
+        }
+      } catch {
+        // Ignorar errores puntuales de permisos y dejar que fs.rm decida.
+      }
+    };
+    await makeWritable(targetDir);
+    await fs.rm(targetDir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Mueve una carpeta de skill entre directorios (con fallback copy+rm si cambia de volumen
+ * y rollback automático si el borrado del origen falla, para evitar duplicados).
  * @param {string} srcDir
  * @param {string} destDir
  * @returns {Promise<void>}
  */
 async function moveDirectory(srcDir, destDir) {
+  if (await pathExists(destDir)) {
+    const existsErr = new Error(`Target directory already exists: ${destDir}`);
+    existsErr.code = 'EEXIST';
+    throw existsErr;
+  }
   await fs.mkdir(path.dirname(destDir), { recursive: true });
   try {
     await fs.rename(srcDir, destDir);
   } catch (err) {
     if (err && err.code === 'EXDEV') {
       await fs.cp(srcDir, destDir, { recursive: true });
-      await fs.rm(srcDir, { recursive: true, force: true });
+      try {
+        await removeDirectorySafely(srcDir);
+      } catch (rmErr) {
+        await removeDirectorySafely(destDir).catch(() => {});
+        throw rmErr;
+      }
       return;
     }
     throw err;
@@ -888,21 +936,53 @@ async function pathExists(targetPath) {
 }
 
 /**
+ * Lista los nombres de carpetas/entradas presentes en un directorio de skills para detectar colisiones.
+ * @param {string | undefined} dirPath
+ * @returns {Promise<Set<string>>}
+ */
+async function listSkillEntryNames(dirPath) {
+  if (!dirPath) {
+    return new Set();
+  }
+  try {
+    const entries = await fs.readdir(dirPath, { withFileTypes: true });
+    return new Set(
+      entries
+        .filter((entry) => !entry.name.startsWith('.'))
+        .map((entry) => (process.platform === 'win32' ? entry.name.toLowerCase() : entry.name))
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/**
  * Copia de forma segura el contenido de un catálogo anterior (mcp_config.json y skills/)
  * hacia un catálogo destino solo cuando el destino está vacío, sin borrar ni sobrescribir nada existente.
- * @param {{ sourceCatalogPath: string, sourceSkillsDir: string, targetCatalogPath: string, targetSkillsDir: string }} params
+ * Omite skills que ya existan en excludeSkillNames (por ejemplo en globalSkillsDir) para evitar duplicados.
+ * @param {{ sourceCatalogPath: string, sourceSkillsDir: string, targetCatalogPath: string, targetSkillsDir: string, excludeSkillNames?: Set<string> | string[] }} params
  * @returns {Promise<{ migratedMcps: string[], migratedSkills: string[] }>}
  */
 async function copyCatalogIfTargetEmpty({
   sourceCatalogPath,
   sourceSkillsDir,
   targetCatalogPath,
-  targetSkillsDir
+  targetSkillsDir,
+  excludeSkillNames
 }) {
   /** @type {string[]} */
   let migratedMcps = [];
   /** @type {string[]} */
   const migratedSkills = [];
+
+  const normalizedExcluded = new Set();
+  if (excludeSkillNames) {
+    for (const name of excludeSkillNames) {
+      if (typeof name === 'string' && name.trim()) {
+        normalizedExcluded.add(process.platform === 'win32' ? name.toLowerCase() : name);
+      }
+    }
+  }
 
   if (normalizeConfigPath(sourceCatalogPath) !== normalizeConfigPath(targetCatalogPath)) {
     const sourceMcpRes = await readJsonFile(sourceCatalogPath);
@@ -936,6 +1016,10 @@ async function copyCatalogIfTargetEmpty({
         if (targetEntries.length === 0) {
           await fs.mkdir(targetSkillsDir, { recursive: true });
           for (const entry of sourceEntries) {
+            const compareKey = process.platform === 'win32' ? entry.name.toLowerCase() : entry.name;
+            if (normalizedExcluded.has(compareKey)) {
+              continue;
+            }
             const srcPath = path.join(sourceSkillsDir, entry.name);
             const destPath = path.join(targetSkillsDir, entry.name);
             await fs.cp(srcPath, destPath, { recursive: true });
@@ -953,11 +1037,12 @@ async function copyCatalogIfTargetEmpty({
 /**
  * Inicializa de forma segura la carpeta de skills del catálogo y el archivo catálogo maestro de MCPs.
  * Si el destino está vacío y existe un catálogo previo (por ejemplo el legado ~/agy-quickpick al usar
- * globalStorageUri por defecto), copia sus MCPs y skills automáticamente sin borrar el origen.
+ * globalStorageUri por defecto), copia sus MCPs y skills automáticamente sin borrar el origen
+ * y omitiendo las skills que ya existan en globalSkillsDir para evitar duplicados.
  * Si el catálogo de MCPs no existe aún, importa los servidores existentes desde ~/.gemini/config/mcp_config.json.
  * Si el catálogo ya existe, importa únicamente los servidores nuevos del global que aún no estén en el catálogo,
  * sin sobrescribir entradas existentes ni vaciar la configuración global.
- * @param {{ catalogDir?: string, catalogPath: string, globalConfigPath: string, skillsCatalogDir: string, legacyCatalogDir?: string }} paths
+ * @param {{ catalogDir?: string, catalogPath: string, globalConfigPath: string, skillsCatalogDir: string, globalSkillsDir?: string, legacyCatalogDir?: string }} paths
  * @returns {Promise<{ catalogPath: string, skillsCatalogDir: string, createdCatalogFile: boolean, mergedCatalogFile: boolean, createdSkillsDir: boolean, importedMcpNames: string[], migratedFromLegacy: boolean, migratedMcpNames: string[], migratedSkillNames: string[], globalMcpInvalidJson: boolean, catalogMcpInvalidJson: boolean, alreadyInitialized: boolean }>}
  */
 async function initializeCatalogPaths({
@@ -965,6 +1050,7 @@ async function initializeCatalogPaths({
   catalogPath,
   globalConfigPath,
   skillsCatalogDir,
+  globalSkillsDir,
   legacyCatalogDir
 }) {
   let createdSkillsDir = false;
@@ -988,11 +1074,15 @@ async function initializeCatalogPaths({
   const catalogFileExistedBefore = await pathExists(catalogPath);
 
   if (legacyCatalogDir && (await pathExists(legacyCatalogDir))) {
+    const effectiveGlobalSkillsDir =
+      globalSkillsDir || (globalConfigPath ? path.join(path.dirname(globalConfigPath), 'skills') : undefined);
+    const existingGlobalSkills = await listSkillEntryNames(effectiveGlobalSkillsDir);
     const legacyMigration = await copyCatalogIfTargetEmpty({
       sourceCatalogPath: path.join(legacyCatalogDir, 'mcp_config.json'),
       sourceSkillsDir: path.join(legacyCatalogDir, 'skills'),
       targetCatalogPath: catalogPath,
-      targetSkillsDir: skillsCatalogDir
+      targetSkillsDir: skillsCatalogDir,
+      excludeSkillNames: existingGlobalSkills
     });
     migratedMcpNames = legacyMigration.migratedMcps;
     migratedSkillNames = legacyMigration.migratedSkills;
@@ -1832,7 +1922,7 @@ async function selectContext() {
  * y <catalogDir>/skills (seleccionables por proyecto).
  */
 async function manageGlobalSkills() {
-  const { globalSkillsDir, skillsCatalogDir } = getGlobalPaths();
+  const { globalSkillsDir, skillsCatalogDir, globalSkillsConfigPath, pathFormat } = getGlobalPaths();
   const [globalRes, catalogRes] = await Promise.all([
     listSkillsInDir(globalSkillsDir),
     listSkillsInDir(skillsCatalogDir)
@@ -1953,6 +2043,26 @@ async function manageGlobalSkills() {
     summary.push(t('to catalog ({0})', movedToCatalog.join(', ')));
   }
 
+  if (movedToGlobal.length > 0) {
+    const movedGlobalSet = new Set(movedToGlobal);
+    const workspacePaths = getOpenWorkspacePaths();
+    for (const workspacePath of workspacePaths) {
+      const currentProfile = getWorkspaceProfile(extensionWorkspaceState, workspacePath);
+      const filteredSkills = currentProfile.skills.filter((dirName) => !movedGlobalSet.has(dirName));
+      if (filteredSkills.length !== currentProfile.skills.length) {
+        await setWorkspaceProfile(extensionWorkspaceState, workspacePath, {
+          skills: filteredSkills
+        });
+      }
+    }
+    if (workspacePaths.length > 0) {
+      await syncWorkspaceSkillsToGlobal(workspacePaths, globalSkillsConfigPath, skillsCatalogDir, {
+        pathFormat,
+        workspaceState: extensionWorkspaceState
+      });
+    }
+  }
+
   if (summary.length > 0) {
     vscode.window.showInformationMessage(t('Skills moved: {0}.', summary.join(' · ')));
     await reloadIdeWindow();
@@ -2042,23 +2152,37 @@ async function manageWorkspaceSkills() {
     return;
   }
 
-  const { skillsCatalogDir, globalSkillsConfigPath, projectConfigDir, pathFormat } = getGlobalPaths();
+  const {
+    globalSkillsDir,
+    skillsCatalogDir,
+    globalSkillsConfigPath,
+    projectConfigDir,
+    pathFormat
+  } = getGlobalPaths();
   const workspacePath = getWorkspacePath(folder);
   const workspaceSkillsDir = path.join(
     resolveFsPath(projectConfigDir || DEFAULT_PROJECT_CONFIG_DIR, workspacePath),
     'skills'
   );
 
-  const [workspaceRes, catalogRes] = await Promise.all([
+  const [workspaceRes, catalogRes, globalRes] = await Promise.all([
     listSkillsInDir(workspaceSkillsDir),
-    listSkillsInDir(skillsCatalogDir)
+    listSkillsInDir(skillsCatalogDir),
+    listSkillsInDir(globalSkillsDir)
   ]);
 
   const workspaceMap = new Map(workspaceRes.skills.map((skill) => [skill.dirName, skill]));
   const catalogMap = new Map(catalogRes.skills.map((skill) => [skill.dirName, skill]));
+  const globalSet = new Set(
+    globalRes.skills.map((skill) =>
+      process.platform === 'win32' ? skill.dirName.toLowerCase() : skill.dirName
+    )
+  );
 
   /** @type {string[]} */
   const collisions = [];
+  /** @type {string[]} */
+  const globalCollisions = [];
   /** @type {Array<{ label: string, description: string, detail?: string, picked: boolean, dirName: string, wasWorkspace: boolean }>} */
   const items = [];
 
@@ -2071,6 +2195,11 @@ async function manageWorkspaceSkills() {
     const inCatalog = catalogMap.has(dirName);
     if (inWorkspace && inCatalog) {
       collisions.push(dirName);
+      continue;
+    }
+    const compareKey = process.platform === 'win32' ? dirName.toLowerCase() : dirName;
+    if (inWorkspace && !inCatalog && globalSet.has(compareKey)) {
+      globalCollisions.push(dirName);
       continue;
     }
     const skill = inWorkspace ? workspaceMap.get(dirName) : catalogMap.get(dirName);
@@ -2092,6 +2221,15 @@ async function manageWorkspaceSkills() {
       t(
         'Skipped duplicate skills present in both workspace and catalog: {0}. Resolve them manually to avoid overwrites.',
         collisions.join(', ')
+      )
+    );
+  }
+
+  if (globalCollisions.length > 0) {
+    vscode.window.showWarningMessage(
+      t(
+        'Skipped workspace skills that already exist in global: {0}. Resolve them manually to avoid duplicates.',
+        globalCollisions.join(', ')
       )
     );
   }
@@ -2234,12 +2372,14 @@ function openDirectoryInOs(dirPath) {
  * asegurando primero que el directorio y los catálogos (mcp_config.json y skills/) estén inicializados.
  */
 async function openCatalogFolder() {
-  const { catalogDir, catalogPath, globalConfigPath, skillsCatalogDir } = getGlobalPaths();
+  const { catalogDir, catalogPath, globalConfigPath, skillsCatalogDir, globalSkillsDir } =
+    getGlobalPaths();
   await initializeCatalogPaths({
     catalogDir,
     catalogPath,
     globalConfigPath,
     skillsCatalogDir,
+    globalSkillsDir,
     legacyCatalogDir: getLegacyCatalogDirIfApplicable()
   });
   const opened = await openDirectoryInOs(catalogDir);
@@ -2255,12 +2395,20 @@ async function openCatalogFolder() {
  */
 async function runInitializeCatalog(options = {}) {
   const { interactive = false } = options;
-  const { catalogDir, catalogPath, globalConfigPath, skillsCatalogDir, pathFormat } = getGlobalPaths();
+  const {
+    catalogDir,
+    catalogPath,
+    globalConfigPath,
+    skillsCatalogDir,
+    globalSkillsDir,
+    pathFormat
+  } = getGlobalPaths();
   const result = await initializeCatalogPaths({
     catalogDir,
     catalogPath,
     globalConfigPath,
     skillsCatalogDir,
+    globalSkillsDir,
     legacyCatalogDir: getLegacyCatalogDirIfApplicable()
   });
 
@@ -2489,11 +2637,13 @@ function activate(context) {
         if (catalogPathChanged) {
           const nextPaths = getGlobalPaths();
           if (lastCatalogPaths) {
+            const existingGlobalSkills = await listSkillEntryNames(nextPaths.globalSkillsDir);
             await copyCatalogIfTargetEmpty({
               sourceCatalogPath: lastCatalogPaths.catalogPath,
               sourceSkillsDir: lastCatalogPaths.skillsCatalogDir,
               targetCatalogPath: nextPaths.catalogPath,
-              targetSkillsDir: nextPaths.skillsCatalogDir
+              targetSkillsDir: nextPaths.skillsCatalogDir,
+              excludeSkillNames: existingGlobalSkills
             });
           }
           await runInitializeCatalog({ interactive: false });
