@@ -128,18 +128,26 @@
           "description": "%config.showSkillDescriptions.description%"
         },
         "agy-quickpick.sectionOrder": {
-          "type": "string",
-          "enum": [
-            "mcpsFirst",
-            "skillsFirst",
-            "pluginsFirst"
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "mcps",
+              "skills",
+              "plugins"
+            ],
+            "enumDescriptions": [
+              "%config.sectionOrder.item.mcps%",
+              "%config.sectionOrder.item.skills%",
+              "%config.sectionOrder.item.plugins%"
+            ]
+          },
+          "uniqueItems": true,
+          "default": [
+            "mcps",
+            "skills",
+            "plugins"
           ],
-          "enumDescriptions": [
-            "%config.sectionOrder.mcpsFirst%",
-            "%config.sectionOrder.skillsFirst%",
-            "%config.sectionOrder.pluginsFirst%"
-          ],
-          "default": "mcpsFirst",
           "description": "%config.sectionOrder.description%"
         }
       }

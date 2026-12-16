@@ -18,8 +18,8 @@
   "config.pathFormat.posix": "Barras diagonales (/) y letra de unidad en mayúscula en Windows (ej. C:/Users/...). Recomendado para JSON.",
   "config.pathFormat.native": "Separadores nativos del sistema operativo y letra de unidad en mayúscula en Windows (ej. C:\\Users\\...).",
   "config.showSkillDescriptions.description": "Mostrar las descripciones de las skills y plugins junto a su nombre en el QuickPick (la búsqueda siempre busca en las descripciones aunque estén ocultas).",
-  "config.sectionOrder.description": "Orden de las secciones en el QuickPick unificado de MCPs, Skills y Plugins.",
-  "config.sectionOrder.mcpsFirst": "Mostrar MCPs primero, luego Skills y luego Plugins.",
-  "config.sectionOrder.skillsFirst": "Mostrar Skills primero, luego MCPs y luego Plugins.",
-  "config.sectionOrder.pluginsFirst": "Mostrar Plugins primero, luego MCPs y luego Skills."
+  "config.sectionOrder.description": "Orden exacto de las secciones en el QuickPick unificado de MCPs, Skills y Plugins (ej. [\"plugins\", \"skills\", \"mcps\"]). Cualquier sección omitida se añade al final.",
+  "config.sectionOrder.item.mcps": "Sección de MCPs.",
+  "config.sectionOrder.item.skills": "Sección de Skills.",
+  "config.sectionOrder.item.plugins": "Sección de Plugins."
 }

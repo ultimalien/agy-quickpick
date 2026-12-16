@@ -39,7 +39,7 @@ Configurable via IDE settings under `agy-quickpick.*`. Path settings support `~`
 - `agy-quickpick.projectConfigDir` (default: `.agents`): workspace configuration folder used to locate local project skills.
 - `agy-quickpick.pathFormat` (default: `posix`): path format written to `mcp_config.json`, `skills.json`, and `plugins.json` — `posix` uses `/` (e.g. `C:/Users/...`) and `native` uses OS-native separators.
 - `agy-quickpick.showSkillDescriptions` (default: `false`): show skill and plugin descriptions next to item names in the QuickPick (search always matches descriptions even when hidden).
-- `agy-quickpick.sectionOrder` (default: `mcpsFirst`): order of sections in the unified QuickPick (`mcpsFirst`, `skillsFirst`, or `pluginsFirst`).
+- `agy-quickpick.sectionOrder` (default: `["mcps", "skills", "plugins"]`): exact order of sections in the unified QuickPick (e.g. `["plugins", "skills", "mcps"]`). Any omitted section is appended at the end. Legacy string values (`mcpsFirst`, `skillsFirst`, `pluginsFirst`) remain supported.
 
 ## Usage
 

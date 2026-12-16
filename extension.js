@@ -2710,6 +2710,55 @@ async function selectPlugins() {
   }
 }
 
+const DEFAULT_SECTION_ORDER = ['mcps', 'skills', 'plugins'];
+
+/**
+ * Resuelve el orden exacto de secciones para el QuickPick unificado.
+ * Acepta un array ordenado (ej. ['plugins', 'skills', 'mcps']) y mantiene
+ * retrocompatibilidad con valores string legacy ('mcpsFirst', 'skillsFirst', 'pluginsFirst').
+ * Cualquier sección válida omitida se añade al final en el orden por defecto.
+ * @param {any} rawOrder
+ * @returns {Array<'mcps' | 'skills' | 'plugins'>}
+ */
+function resolveSectionOrder(rawOrder) {
+  if (typeof rawOrder === 'string') {
+    if (rawOrder === 'skillsFirst') {
+      return ['skills', 'mcps', 'plugins'];
+    }
+    if (rawOrder === 'pluginsFirst') {
+      return ['plugins', 'mcps', 'skills'];
+    }
+    if (rawOrder === 'mcpsFirst') {
+      return [...DEFAULT_SECTION_ORDER];
+    }
+  }
+
+  /** @type {Array<'mcps' | 'skills' | 'plugins'>} */
+  const result = [];
+  if (Array.isArray(rawOrder)) {
+    for (const item of rawOrder) {
+      if (typeof item !== 'string') {
+        continue;
+      }
+      const normalized = item.trim().toLowerCase();
+      if (
+        DEFAULT_SECTION_ORDER.includes(normalized) &&
+        !result.includes(normalized)
+      ) {
+        result.push(/** @type {'mcps' | 'skills' | 'plugins'} */ (normalized));
+      }
+    }
+  }
+
+  for (const section of DEFAULT_SECTION_ORDER) {
+    if (!result.includes(section)) {
+      result.push(/** @type {'mcps' | 'skills' | 'plugins'} */ (section));
+    }
+  }
+
+  return result;
+}
+
 /**
  * Comando unificado: selecciona MCPs, Skills y Plugins en un solo QuickPick con separadores.
  */
@@ -2756,13 +2805,8 @@ async function selectContext() {
 
   const sectionOrder = vscode.workspace
     .getConfiguration(CONFIG_SECTION)
-    .get('sectionOrder', 'mcpsFirst');
-  const orderedSections =
-    sectionOrder === 'skillsFirst'
-      ? ['skills', 'mcps', 'plugins']
-      : sectionOrder === 'pluginsFirst'
-        ? ['plugins', 'mcps', 'skills']
-        : ['mcps', 'skills', 'plugins'];
+    .get('sectionOrder', DEFAULT_SECTION_ORDER);
+  const orderedSections = resolveSectionOrder(sectionOrder);
 
   /** @type {any[]} */
   const combinedItems = [];
@@ -3740,5 +3784,7 @@ module.exports = {
   buildNextSkillsConfig,
   moveDirectory,
   applyWorkspaceSkillMoves,
-  manageWorkspaceSkills
+  manageWorkspaceSkills,
+  DEFAULT_SECTION_ORDER,
+  resolveSectionOrder
 };
