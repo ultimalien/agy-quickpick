@@ -61,7 +61,6 @@ antigravity-ide --install-extension ultimalien.agy-quickpick
 ## Package and Install Locally
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build-vsix.ps1
-$version = (Get-Content .\package.json -Raw | ConvertFrom-Json).version
-antigravity-ide --install-extension ".\agy-quickpick-$version.vsix" --force
+powershell -ExecutionPolicy Bypass -File .\build-vsix.ps1; $version = (Get-Content .\package.json -Raw | ConvertFrom-Json).version; antigravity-ide --install-extension ".\agy-quickpick-$version.vsix" --force
 ```
+
