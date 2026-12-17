@@ -18,7 +18,7 @@ const { loadPluginsState, savePluginsSelection } = require('./plugins');
  */
 async function selectContext() {
   const folder = await resolveWorkspaceFolder(
-    t('Choose the workspace to configure MCPs, Skills and Plugins')
+    t('Choose the workspace to configure customizations')
   );
   if (!folder) {
     return;
@@ -89,8 +89,8 @@ async function selectContext() {
   const selected = await showMultiQuickPickWithButtons(combinedItems, {
     matchOnDescription: true,
     matchOnDetail: true,
-    title: t('Agy QuickPick: Select Active MCPs, Skills and Plugins'),
-    placeHolder: t('Select active MCPs, Skills and Plugins')
+    title: t('Agy QuickPick: Select All Active Customizations'),
+    placeHolder: t('Select active customizations')
   });
 
   if (selected === undefined) {

@@ -503,7 +503,7 @@ async function runInitializeCatalog(options = {}) {
     legacyCatalogDir: getLegacyCatalogDirIfApplicable()
   });
 
-  const selectActionLabel = t('Select Active MCPs, Skills and Plugins');
+  const selectActionLabel = t('Select All Active Customizations');
   const moveSkillsActionLabel = t('Move Skills to Catalog');
   const openCatalogActionLabel = t('Open Catalog Folder');
 
