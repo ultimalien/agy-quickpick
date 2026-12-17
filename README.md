@@ -2,7 +2,7 @@
   <img src="https://raw.githubusercontent.com/ultimalien/agy-quickpick/main/.github/banner.png" alt="Agy QuickPick" width="100%" />
 </h1>
 
-Keep your full catalog of Antigravity MCP servers, Skills, and Plugins ready, and pick only the ones you want **active** per project from a single QuickPick (`Ctrl+K Q`)—so heavy tools you rarely need don't bloat your agent's context.
+Keep your full catalog of Antigravity customizations (MCPs, Skills, and Plugins) ready, and pick only the ones you want **active** per project from the Unified QuickPick (`Ctrl+K Q`)—so heavy tools you rarely need don't bloat your agent's context.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/ultimalien/agy-quickpick/main/.github/demo.gif" alt="Agy QuickPick demo" width="680" />
@@ -24,7 +24,7 @@ Keep your full catalog of Antigravity MCP servers, Skills, and Plugins ready, an
   - Reloads the IDE webview once only if a global config file on disk actually changed.
 - **Move skills and plugins between global and catalog**: choose which skills or plugins stay in `~/.gemini/config/skills/` or `~/.gemini/config/plugins/` and which move into the per-project catalog at `<catalogDir>/skills/` or `<catalogDir>/plugins/`.
 - **Move skills and plugins between workspace and catalog**: move skills or plugins between the current project's `<workspace>/.agents/` folder and the reusable catalog, automatically updating the workspace's active profile and syncing global config.
-- **Automatic sync & refresh**: automatically updates `~/.gemini/config/mcp_config.json` and `~/.gemini/config/skills.json` when opening the IDE, switching project windows, changing multi-root workspace folders, updating `agy-quickpick.*` settings, or running a manual sync. Skips writing and reloading if files are already identical.
+- **Automatic sync & refresh**: automatically updates `~/.gemini/config/mcp_config.json`, `~/.gemini/config/skills.json`, `~/.gemini/config/plugins.json`, and `~/.gemini/config/config.json` when opening the IDE, switching project windows, changing multi-root workspace folders, updating `agy-quickpick.*` settings, or running a manual sync. Skips writing and reloading if files are already identical.
 - **Localization**: supports English and Spanish automatically based on the IDE display language.
 
 ## Settings
@@ -53,7 +53,7 @@ Configurable via IDE settings under `agy-quickpick.*`. Path settings support `~`
   - **`Agy QuickPick: Move Skills Between Workspace and Catalog`**
   - **`Agy QuickPick: Move Plugins Between Global and Catalog`**
   - **`Agy QuickPick: Move Plugins Between Workspace and Catalog`**
-  - **`Agy QuickPick: Sync All Customizations with Global`**
+  - **`Agy QuickPick: Sync Active Customizations`**
   - **`Agy QuickPick: Open Catalog Folder`**
 
 ## Install
