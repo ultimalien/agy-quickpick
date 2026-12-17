@@ -7,7 +7,7 @@
 
 * add plugin move commands ([b47c4b5](https://github.com/ultimalien/agy-quickpick/commit/b47c4b5d98119c5cc385ad0e426ac703fd3b269e))
 * add plugins support for native marketplace and external catalog ([0ef7dd6](https://github.com/ultimalien/agy-quickpick/commit/0ef7dd66e81e5cf15222367cd9c0e2bab1863276))
-* allow customizing the exact order of all QuickPick sections via sectionOrder array ([5fd9f9b](https://github.com/ultimalien/agy-quickpick/commit/5fd9f9b7966a64e60f0283647c2e2eca976e342b))
+* allow customizing Unified QuickPick section order via sectionOrder ([5fd9f9b](https://github.com/ultimalien/agy-quickpick/commit/5fd9f9b7966a64e60f0283647c2e2eca976e342b))
 * standardize customizations terminology across UI ([1b98a5f](https://github.com/ultimalien/agy-quickpick/commit/1b98a5f5512624d6e5cdfbea42a8b7fdf55daf1f))
 
 ## [2.2.1](https://github.com/ultimalien/agy-quickpick/compare/v2.2.0...v2.2.1) (2026-12-16)
