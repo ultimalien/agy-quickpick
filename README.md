@@ -53,7 +53,7 @@ Configurable via IDE settings under `agy-quickpick.*`. Path settings support `~`
   - **`Agy QuickPick: Move Skills Between Workspace and Catalog`**
   - **`Agy QuickPick: Move Plugins Between Global and Catalog`**
   - **`Agy QuickPick: Move Plugins Between Workspace and Catalog`**
-  - **`Agy QuickPick: Sync All Customizations with Global`**
+  - **`Agy QuickPick: Sync Active Customizations`**
   - **`Agy QuickPick: Open Catalog Folder`**
 
 ## Install

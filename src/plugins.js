@@ -471,8 +471,7 @@ async function loadPluginsState(
   combined.sort((a, b) => a.plugin.name.localeCompare(b.plugin.name));
 
   const items = combined.map(({ plugin, source, picked }) => {
-    const sourceTag = source === 'installed' ? t('installed') : t('catalog');
-    const descParts = [sourceTag];
+    const descParts = [];
     if (plugin.name !== plugin.dirName) {
       descParts.push(plugin.dirName);
     }

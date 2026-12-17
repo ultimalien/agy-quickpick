@@ -7,7 +7,7 @@
   "command.manageWorkspaceSkills": "Agy QuickPick: Mover skills entre workspace y catálogo",
   "command.manageGlobalPlugins": "Agy QuickPick: Mover plugins entre global y catálogo",
   "command.manageWorkspacePlugins": "Agy QuickPick: Mover plugins entre workspace y catálogo",
-  "command.syncMcps": "Agy QuickPick: Sincronizar todas las personalizaciones con el global",
+  "command.syncMcps": "Agy QuickPick: Sincronizar personalizaciones activas",
   "command.openCatalogFolder": "Agy QuickPick: Abrir carpeta del catálogo",
   "config.title": "Agy QuickPick",
   "config.catalogDir.description": "Directorio base opcional del catálogo de Agy QuickPick (contiene mcp_config.json, skills/ y plugins/). Si está vacío, usa el almacenamiento global de la extensión en el IDE. Soporta ~ y ${userHome}.",
